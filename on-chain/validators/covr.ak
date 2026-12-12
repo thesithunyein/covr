@@ -777,3 +777,16 @@ test token_name_is_unique_per_output_index() {
 test fee_is_one_percent_of_premium() {
   fee_for(5_000_000, 100) == 50_000
 }
+
+// The off-chain code (off-chain/src/covr.test.ts) checks the same two values.
+test token_name_matches_off_chain_derivation() {
+  and {
+    token_name_for(seed) == #"beacea6e06f26720f76773dad2c9ef2cace2b8914c6bdd4b6ec956a527f817f9",
+    token_name_for(
+      OutputReference {
+        transaction_id: #"abababababababababababababababababababababababababababababababab",
+        output_index: 7,
+      },
+    ) == #"9abebc9dfb5819fc04fdc74cef430436ec9a1ba841ceec1dabc63615714c6778",
+  }
+}

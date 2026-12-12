@@ -13,6 +13,8 @@ import {
   waitUntil,
 } from "./node.js";
 import { launchSettings } from "./settings.js";
+import { type CovrAsset, type CovrOption, LOVELACE } from "./covr.js";
+import { COVR_FILE, createCovrContractFromEnv, loadCovrFee, saveCovrFee } from "./node.js";
 
 // Runnable entry point for `just dev` / `npm start` and the Settings and gift
 // card commands. It submits real transactions when the blueprint is bundled and
@@ -25,6 +27,15 @@ import { launchSettings } from "./settings.js";
 //   npx tsx src/cli.ts pause | unpause         # propose + apply the pause flag
 //   npx tsx src/cli.ts create <name> <lovelace>
 //   npx tsx src/cli.ts redeem <createTxHash>
+//
+// Covr options (see ../spec/covr.md):
+//   npx tsx src/cli.ts covr-init [feeBps]     # fee to your wallet's key; saves covr.json
+//   npx tsx src/cli.ts covr-info               # policy id, script address, fee
+//   npx tsx src/cli.ts covr-write <underlying> <amount> <strike> <amount> <premiumLovelace> <minutes>
+//   npx tsx src/cli.ts covr-list
+//   npx tsx src/cli.ts covr-buy|covr-exercise|covr-reclaim|covr-cancel <tokenName>
+//
+// An asset is `lovelace` or a unit (policy id + hex asset name).
 
 async function printStatus(): Promise<void> {
   if (!hasBundledBlueprint()) {
@@ -201,6 +212,115 @@ async function redeem(createTxHash: string): Promise<void> {
   console.log(`  tx: ${txHash}`);
 }
 
+
+async function connectCovr() {
+  const env = requireEnv();
+  const deployment = loadDeployment();
+  if (deployment === null) {
+    throw new Error(
+      `No Settings instance (${DEPLOYMENT_FILE} missing). Launch one first: ` +
+        "npx tsx src/cli.ts settings-init",
+    );
+  }
+  const fee = loadCovrFee();
+  if (fee === null) {
+    throw new Error(`No Covr deployment (${COVR_FILE} missing). Run: npx tsx src/cli.ts covr-init`);
+  }
+  return createCovrContractFromEnv({ env, deployment, fee });
+}
+
+function parseAsset(unit: string, amount: string): CovrAsset {
+  const value = BigInt(amount);
+  if (unit === "lovelace") return { ...LOVELACE, amount: value };
+  if (!/^[0-9a-f]{56}([0-9a-f]{2}){0,32}$/.test(unit)) {
+    throw new Error(`"${unit}" is neither lovelace nor a policy id + hex asset name`);
+  }
+  return { policyId: unit.slice(0, 56), assetName: unit.slice(56), amount: value };
+}
+
+const showAsset = (a: CovrAsset) =>
+  a.policyId === "" ? `${Number(a.amount) / 1e6} ADA` : `${a.amount} × ${a.policyId.slice(0, 8)}…${a.assetName}`;
+
+function describeOption(o: CovrOption): string {
+  const t = o.terms;
+  return [
+    `${t.tokenName}  [${o.status}]`,
+    `  underlying ${showAsset(t.underlying)} · strike ${showAsset(t.strike)} · premium ${Number(t.premium) / 1e6} ADA`,
+    `  expiry ${new Date(t.expiry).toISOString()} · writer ${t.writer.slice(0, 10)}…`,
+  ].join("\n");
+}
+
+async function covrInit(feeBps: number): Promise<void> {
+  const env = requireEnv();
+  const { wallet } = await createWalletFromEnv(env);
+  const { deserializeAddress } = await import("@meshsdk/core");
+  const keyHash = deserializeAddress(await wallet.getChangeAddress()).pubKeyHash;
+  saveCovrFee({ keyHash, bps: feeBps });
+  console.log(`Saved ${COVR_FILE}: fee ${feeBps / 100}% of each premium to ${keyHash}.`);
+  await covrInfo();
+}
+
+async function covrInfo(): Promise<void> {
+  const { covr } = await connectCovr();
+  console.log(`Covr policy id:      ${covr.policyId}`);
+  console.log(`Covr script address: ${covr.scriptAddress}`);
+  console.log(`Protocol fee:        ${covr.fee.bps / 100}% to ${covr.fee.keyHash}`);
+}
+
+async function covrWrite(args: string[]): Promise<void> {
+  if (args.length < 6) {
+    throw new Error(
+      "usage: covr-write <underlying> <amount> <strike> <amount> <premiumLovelace> <minutesToExpiry>",
+    );
+  }
+  const { covr, provider, wallet } = await connectCovr();
+  const address = await wallet.getChangeAddress();
+  if (await topupOnDevnet(provider, address, "10000")) {
+    console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
+  }
+  const built = await covr.writeOption({
+    underlying: parseAsset(args[0]!, args[1]!),
+    strike: parseAsset(args[2]!, args[3]!),
+    premium: BigInt(args[4]!),
+    expiry: Date.now() + Number(args[5]!) * 60_000,
+  });
+  await built.sign();
+  await built.submit();
+  await waitForTx(provider, built.txHash, address);
+  const option = await covr.getOption(built.txHash);
+  console.log("Option written.");
+  console.log(`  tx: ${built.txHash}`);
+  if (option) console.log(describeOption(option));
+}
+
+async function covrList(): Promise<void> {
+  const { covr } = await connectCovr();
+  const options = await covr.listOptions();
+  if (options.length === 0) console.log("No options at the Covr script address.");
+  for (const o of options) console.log(describeOption(o));
+}
+
+type CovrAction = "buy" | "exercise" | "reclaim" | "cancel";
+
+async function covrAct(action: CovrAction, tokenName: string | undefined): Promise<void> {
+  if (tokenName === undefined) throw new Error(`usage: covr-${action} <tokenName>`);
+  const { covr, provider, wallet } = await connectCovr();
+  const option = await covr.findOption(tokenName);
+  if (option === undefined) throw new Error(`No locked option with token ${tokenName}`);
+  const build = {
+    buy: covr.buyOption,
+    exercise: covr.exerciseOption,
+    reclaim: covr.reclaimOption,
+    cancel: covr.cancelOption,
+  }[action];
+  const built = await build(option);
+  await built.sign();
+  await built.submit();
+  await waitForTx(provider, built.txHash, await wallet.getChangeAddress());
+  console.log(`Option ${action} done.`);
+  console.log(`  tx: ${built.txHash}`);
+}
+
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
 
@@ -235,10 +355,35 @@ async function main(): Promise<void> {
       }
       await redeem(args[0]!);
       break;
+    case "covr-init": {
+      const bps = Number(args[0] ?? "100");
+      if (!Number.isSafeInteger(bps) || bps < 0 || bps > 10_000) {
+        throw new Error("usage: covr-init [feeBps 0..10000]");
+      }
+      await covrInit(bps);
+      break;
+    }
+    case "covr-info":
+      await covrInfo();
+      break;
+    case "covr-write":
+      await covrWrite(args);
+      break;
+    case "covr-list":
+      await covrList();
+      break;
+    case "covr-buy":
+    case "covr-exercise":
+    case "covr-reclaim":
+    case "covr-cancel":
+      await covrAct(command.slice(5) as CovrAction, args[0]);
+      break;
     default:
       throw new Error(
         `Unknown command "${command}". ` +
-          "Use: status | settings-init | pause | unpause | create | redeem",
+          "Use: status | settings-init | pause | unpause | create | redeem | " +
+          "covr-init | covr-info | covr-write | covr-list | covr-buy | covr-exercise | " +
+          "covr-reclaim | covr-cancel",
       );
   }
 }

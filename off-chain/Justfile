@@ -56,5 +56,41 @@ create token lovelace: _install
 redeem txhash: _install
     npx tsx src/cli.ts redeem {{txhash}}
 
+# --- Covr options (see ../spec/covr.md) ---
+
+# Bind Covr to the Settings instance with a protocol fee (basis points of the
+# premium, default 1%) paid to your wallet's key; saves covr.json.
+covr-init fee_bps="100": _install
+    npx tsx src/cli.ts covr-init {{fee_bps}}
+
+# Show the Covr policy id, script address and fee.
+covr-info: _install
+    npx tsx src/cli.ts covr-info
+
+# Write a covered call. Assets are `lovelace` or a unit (policy id + hex name).
+# e.g. just covr-write lovelace 100000000 lovelace 80000000 5000000 60
+covr-write underlying amount strike strike_amount premium minutes: _install
+    npx tsx src/cli.ts covr-write {{underlying}} {{amount}} {{strike}} {{strike_amount}} {{premium}} {{minutes}}
+
+# List every option at the Covr script address.
+covr-list: _install
+    npx tsx src/cli.ts covr-list
+
+# Buy an open option (pays premium + fee, takes the option token).
+covr-buy token: _install
+    npx tsx src/cli.ts covr-buy {{token}}
+
+# Exercise an option you hold the token of (pays the strike, takes the underlying).
+covr-exercise token: _install
+    npx tsx src/cli.ts covr-exercise {{token}}
+
+# Reclaim your expired option's underlying.
+covr-reclaim token: _install
+    npx tsx src/cli.ts covr-reclaim {{token}}
+
+# Cancel your unsold option.
+covr-cancel token: _install
+    npx tsx src/cli.ts covr-cancel {{token}}
+
 clean:
     @rm -rf node_modules dist

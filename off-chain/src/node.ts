@@ -10,6 +10,7 @@ import {
 } from "@meshsdk/core";
 
 import { GiftCardContract } from "./contract.js";
+import { CovrContract, type CovrFee } from "./covr.js";
 import { chainTime, ProtocolSettings, type SettingsDeployment } from "./settings.js";
 
 // Node-only helpers: reading configuration from the environment, persisting the
@@ -296,4 +297,49 @@ export async function topupOnDevnet(
     return true;
   }
   return false;
+}
+
+/**
+ * Where the Covr deployment (the protocol fee) is persisted, next to the
+ * Settings deployment. Public data: a key hash and a rate.
+ */
+export const COVR_FILE = "covr.json";
+
+export function loadCovrFee(path = COVR_FILE): CovrFee | null {
+  if (!existsSync(path)) return null;
+  return JSON.parse(readFileSync(path, "utf-8")) as CovrFee;
+}
+
+export function saveCovrFee(fee: CovrFee, path = COVR_FILE): void {
+  writeFileSync(path, `${JSON.stringify(fee, null, 2)}\n`);
+}
+
+/**
+ * Wire up the provider, the wallet, the Settings instance and a CovrContract
+ * with the saved protocol fee. Backend convenience for the CLI.
+ */
+export async function createCovrContractFromEnv(options: {
+  env: GiftCardEnv;
+  deployment: SettingsDeployment;
+  fee: CovrFee;
+}): Promise<{
+  covr: CovrContract;
+  settings: ProtocolSettings;
+  wallet: MeshWallet;
+  provider: ChainProvider;
+}> {
+  const { env, deployment, fee } = options;
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const network = await resolveNetwork(env, provider);
+  const settings = new ProtocolSettings({ provider, wallet, network, deployment });
+  const covr = new CovrContract({
+    provider,
+    network,
+    wallet,
+    settings: settings.ref,
+    fee,
+    // A local devnet's short epochs need a short validity window.
+    ttlMs: env.provider.kind === "yaci" ? 60_000 : undefined,
+  });
+  return { covr, settings, wallet, provider };
 }
