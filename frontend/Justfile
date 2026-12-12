@@ -1,0 +1,23 @@
+# Frontend component (Vite + MeshJS) — the Covr web app
+# Part of covr
+#
+# Talks to a CIP-30 browser wallet (Eternl, Lace, …) and a Blockfrost-compatible
+# API (Demeter or Blockfrost) set in .env.local — see .env.example. It reads the
+# deployment (the Settings instance and the protocol fee) from
+# ../off-chain/settings.json and ../off-chain/covr.json.
+
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+    @just -f ../off-chain/Justfile _install
+    @npm --prefix ../off-chain run --silent bundle-blueprint
+
+# Run the web app at http://localhost:5173
+dev: _install
+    npx vite
+
+# Type-check and build the static site into dist/
+build: _install
+    @npm run --silent build
+
+clean:
+    @rm -rf node_modules dist

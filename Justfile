@@ -33,6 +33,17 @@ test-integration:
     @echo '{{BOLD + CYAN}}▶ devnet · integration test · Yaci DevKit{{NORMAL}}'
     @just -f devnet/Justfile test
 
+# --- Frontend (Vite + MeshJS) ---
+# The Covr web app at http://localhost:5173, against the network and provider
+# in frontend/.env.local (see frontend/.env.example).
+frontend:
+    @echo '{{BOLD + CYAN}}▶ frontend · Covr web app · http://localhost:5173{{NORMAL}}'
+    @just -f frontend/Justfile dev
+
+build-frontend:
+    @echo '{{BOLD + CYAN}}▶ frontend · building · Vite{{NORMAL}}'
+    @just -f frontend/Justfile build
+
 # --- Aggregate tasks ---
 build: build-on-chain build-off-chain
     @echo '{{BOLD + GREEN}}✓ Build complete{{NORMAL}}'

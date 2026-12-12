@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Covr · P2P covered calls on Cardano</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2334d399'/><text x='16' y='22' font-size='16' text-anchor='middle' font-family='sans-serif' font-weight='700' fill='%230b1220'>C</text></svg>" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <span class="logo">C</span>
+        <div>
+          <strong>Covr</strong>
+          <small>P2P covered calls · every option is its own UTxO</small>
+        </div>
+      </div>
+      <div class="status">
+        <span id="network" class="pill"></span>
+        <span id="protocol" class="pill">Protocol: …</span>
+        <div id="wallet"></div>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button data-tab="market" class="active" role="tab">Market</button>
+      <button data-tab="write" role="tab">Write an option</button>
+      <button data-tab="mine" role="tab">My options</button>
+    </nav>
+
+    <main>
+      <section id="tab-market" class="tab"></section>
+      <section id="tab-write" class="tab" hidden></section>
+      <section id="tab-mine" class="tab" hidden></section>
+    </main>
+
+    <aside id="toasts" aria-live="polite"></aside>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
