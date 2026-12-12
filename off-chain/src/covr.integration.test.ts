@@ -133,6 +133,11 @@ async function freshWallet(provider: YaciProvider): Promise<MeshWallet> {
       const tx = await submit(await writer.writeOption(terms(expiry)), provider);
       const option = await writer.getOption(tx);
       expect(option?.status).toBe("open");
+      // The option token carries CIP-25 metadata, as indexed on chain.
+      const res = await fetch(`${indexerUrl.replace(/\/$/, "")}/txs/${tx}/metadata`);
+      const entries = (await res.json()) as { label: string; json_metadata: Record<string, unknown> }[];
+      const nft = entries.find((e) => e.label === "721");
+      expect(JSON.stringify(nft?.json_metadata)).toContain("Covr Call 100 ADA @ 80 ADA");
       return option!;
     };
 

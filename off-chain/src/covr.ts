@@ -10,6 +10,7 @@ import {
   mConStr2,
   mConStr3,
   minCoin,
+  metadata,
   mint,
   NetworkInput,
   output,
@@ -159,6 +160,65 @@ export function decodeOptionDatum(cbor: string): OptionTerms {
   };
 }
 
+// ------------------------------------------------------- token metadata ---
+
+/** Where wallets fetch the option token's image (CIP-25 `image`). */
+export const DEFAULT_TOKEN_IMAGE = "https://covr-zeta.vercel.app/logo-512.png";
+
+/** A short, human label for an asset amount: "100 ADA", "1,500 SNEK". */
+export function formatAsset(a: CovrAsset): string {
+  if (a.policyId === "") {
+    const ada = Number(a.amount) / 1e6;
+    return `${ada.toLocaleString("en-US", { maximumFractionDigits: 6 })} ADA`;
+  }
+  let name = "";
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(hexToBytes(a.assetName));
+    if (/^[\x20-\x7e]{1,16}$/.test(text)) name = text;
+  } catch {
+    // not UTF-8: fall back to the policy prefix
+  }
+  return `${a.amount.toLocaleString("en-US")} ${name || a.policyId.slice(0, 8)}`;
+}
+
+/** Every CIP-25 text value is at most 64 bytes: cut longer ones. */
+function cut(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  return bytes.length <= 64 ? text : new TextDecoder().decode(bytes.slice(0, 61)) + "...";
+}
+
+/**
+ * CIP-25 (version 2) metadata for an option token, under label 721: wallets
+ * and marketplaces show the option by name, with its terms and the Covr logo.
+ * Informational only; the validator enforces the terms from the datum.
+ */
+export function optionTokenMetadata(
+  policyId: string,
+  terms: OptionTerms,
+  image = DEFAULT_TOKEN_IMAGE,
+): Map<string | Uint8Array, unknown> {
+  const ends = new Date(terms.expiry).toISOString().slice(0, 10);
+  const fields = {
+    name: cut(`Covr Call ${formatAsset(terms.underlying)} @ ${formatAsset(terms.strike)}`),
+    image,
+    mediaType: "image/png",
+    description: [
+      cut(`Right to buy ${formatAsset(terms.underlying)} for ${formatAsset(terms.strike)}.`),
+      cut(`Use it before ${new Date(terms.expiry).toISOString().slice(0, 16).replace("T", " ")} UTC.`),
+    ],
+    underlying: cut(formatAsset(terms.underlying)),
+    strike: cut(formatAsset(terms.strike)),
+    expiry: ends,
+    writer: terms.writer,
+  };
+  // Version 2: policy id and asset name keys are raw bytes, not text.
+  const assets = new Map<Uint8Array, unknown>([[hexToBytes(terms.tokenName), fields]]);
+  return new Map<string | Uint8Array, unknown>([
+    [hexToBytes(policyId), assets],
+    ["version", 2],
+  ]);
+}
+
 /** The compiled `covr` validator bundled at build time. */
 export function getCovrValidator(): string {
   if (bundledBlueprint === null) {
@@ -198,6 +258,8 @@ export type CovrContractInput = {
    * its time horizon (PastHorizon).
    */
   ttlMs?: number;
+  /** The image URL in each option token's CIP-25 metadata. */
+  tokenImage?: string;
 };
 
 export class CovrContract {
@@ -211,9 +273,11 @@ export class CovrContract {
   private readonly script: { code: string; version: typeof LANGUAGE_VERSION };
   private readonly networkId: number;
   private readonly ttlMs: number;
+  private readonly tokenImage: string;
 
   constructor(input: CovrContractInput) {
     this.ttlMs = input.ttlMs ?? DEFAULT_TTL_MS;
+    this.tokenImage = input.tokenImage ?? DEFAULT_TOKEN_IMAGE;
     this.provider = input.provider;
     this.wallet = input.wallet;
     this.settings = input.settings;
@@ -311,6 +375,11 @@ export class CovrContract {
         referenceInput({ utxo: await this.settingsUtxo(), label: "settings" }),
         guard.pubKey({ keyHash: writer }),
         validity({ until: this.until(input.expiry) }),
+        metadata({
+          metadataLabel: 721,
+          value: optionTokenMetadata(this.policyId, terms, this.tokenImage) as never,
+          label: "option token metadata",
+        }),
       ],
       { payer: this.wallet },
     );

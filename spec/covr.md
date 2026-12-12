@@ -44,6 +44,11 @@ Datum (`OptionDatum`): `writer`, `underlying`, `strike`, `premium`, `expiry`
 | Reclaim | spend `Reclaim` (+ mint `Burn` if unsold) | Writer signs; the whole validity range is at or after expiry; if the token is still in the UTxO it is burned |
 | Cancel | spend `Cancel` + mint `Burn` | Option is unsold; writer signs; its token is burned |
 
+Write also attaches CIP-25 (version 2) metadata under label 721 naming the option
+token, e.g. "Covr Call 100 ADA @ 120 ADA", with its terms and an image, so wallets and
+marketplaces display it. The metadata is informational: the validator enforces the terms
+in the datum only.
+
 Every payment to the writer and to the fee key carries the spent option's
 `OutputReference` as its inline datum. This stops one payment from satisfying
 two options in the same transaction (double satisfaction).

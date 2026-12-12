@@ -5,7 +5,9 @@ import {
   CovrContract,
   decodeOptionDatum,
   feeFor,
+  formatAsset,
   LOVELACE,
+  optionTokenMetadata,
   optionDatum,
   type OptionTerms,
   tokenNameFor,
@@ -94,5 +96,28 @@ describe("Covr off-chain", () => {
     expect(c.toOption(utxo(false), 0)?.status).toBe("sold");
     expect(c.toOption(utxo(true), TERMS.expiry)?.status).toBe("expired-unsold");
     expect(c.toOption(utxo(false), TERMS.expiry)?.status).toBe("expired-sold");
+  });
+
+  it("describes each option token in CIP-25 metadata that wallets can show", () => {
+    const md = optionTokenMetadata("cc".repeat(28), TERMS);
+    expect(md.get("version")).toBe(2);
+    const [policyKey, assets] = [...md.entries()][0]! as [Uint8Array, Map<Uint8Array, Record<string, unknown>>];
+    expect(Buffer.from(policyKey).toString("hex")).toBe("cc".repeat(28));
+    const [assetKey, fields] = [...assets.entries()][0]!;
+    expect(Buffer.from(assetKey).toString("hex")).toBe(TERMS.tokenName);
+    expect(fields.name).toBe("Covr Call 100 ADA @ 80 tUSD");
+    expect(fields.image).toMatch(/^https:\/\//);
+    // The ledger refuses any metadata text over 64 bytes.
+    const texts = Object.values(fields).flat().filter((v) => typeof v === "string") as string[];
+    for (const t of texts) expect(new TextEncoder().encode(t).length).toBeLessThanOrEqual(64);
+  });
+
+  it("keeps long metadata text within 64 bytes", () => {
+    const huge = { ...TERMS, strike: { policyId: "dd".repeat(28), assetName: "41".repeat(32), amount: 10n ** 30n } };
+    const fields = [...([...optionTokenMetadata("cc".repeat(28), huge).values()][0] as Map<Uint8Array, Record<string, unknown>>).values()][0]!;
+    for (const t of Object.values(fields).flat().filter((v) => typeof v === "string") as string[]) {
+      expect(new TextEncoder().encode(t).length).toBeLessThanOrEqual(64);
+    }
+    expect(formatAsset({ ...LOVELACE, amount: 1_500_000n })).toBe("1.5 ADA");
   });
 });
