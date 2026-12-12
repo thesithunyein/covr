@@ -10,12 +10,34 @@ No oracle. No pool. Every option is its own UTxO and its own tradable token.</p>
 
 <p align="center">
   <a href="https://covrapp.vercel.app">Live app (preprod)</a> ·
+  <a href="pitch.pdf">Pitch deck</a> ·
   <a href="spec/covr.md">Specification</a> ·
   <a href="on-chain/validators/covr.ak">Validator</a> ·
   <a href="#run-it">Run it</a>
 </p>
 
 ---
+
+## At a glance
+
+| | |
+|---|---|
+| **What** | Peer-to-peer covered call options: writers earn an option price on assets they keep; buyers get capped-cost upside |
+| **Status** | Complete and **live on Cardano preprod**: validator, off-chain library, CLI and web app |
+| **Contract** | One Aiken validator (mint + spend), [`on-chain/validators/covr.ak`](on-chain/validators/covr.ak), specified in [`spec/covr.md`](spec/covr.md) |
+| **Tests** | 45 on-chain tests (32 of them attacks) · off-chain unit tests · real-transaction devnet end-to-end · two-wallet browser end-to-end |
+| **Template** | Built with `cardano-init --contracts-library`; the contracts-library **Settings** pause flag gates the protocol |
+| **Try it** | Open [covrapp.vercel.app](https://covrapp.vercel.app) with Eternl or Lace on Preprod, or run `just test` |
+
+## How Covr meets the judging criteria
+
+| Criterion | Evidence |
+|---|---|
+| **Technical execution** | A single multi-purpose validator: the option-token policy and the spend guard share one script hash, so the token can only exist inside its own option. Off-chain code derives token names byte-for-byte like the validator ([test](off-chain/src/covr.test.ts)). Every action builds with MeshJS and runs on a real devnet ([test](off-chain/src/covr.integration.test.ts)). |
+| **Innovation and real-world use** | Each option is a native token with CIP-25 metadata, so it shows in any wallet as *"Covr Call 100 ADA @ 120 ADA"* and can be resold; whoever holds it can exercise. No oracle and no pool. A [worked treasury example](#who-its-for) shows the yield a DAO or stake pool can earn on assets it won't sell. |
+| **Completion** | Contract, spec, off-chain library, CLI, web app and preprod deployment are all done ([deployment](#live-on-cardano-preprod)). Nothing in the user flow is mocked: the app signs and submits real transactions through a CIP-30 wallet. |
+| **Security** | Attack tests cover [32 cases](#tests), including double satisfaction, terms changed on buy, underlying leaked on buy, and exercise/reclaim overlap. Payments are tagged with the option's `OutputReference`. The pause blocks only new risk, so funds can never be trapped. [Known limits](#limits) are listed. |
+| **cardano-init + ContractsLibrary** | Scaffolded with `cardano-init`, keeps its Justfiles, devnet and test layout. Uses `contracts-library-aiken` Settings on chain ([`protocol_settings.ak`](on-chain/lib/protocol_settings.ak)) and `@contracts-library/meshjs` off chain to launch, read, pause and unpause ([`settings.ts`](off-chain/src/settings.ts)). The pause is tested on the devnet. |
 
 ## The problem
 
@@ -95,8 +117,8 @@ with its terms and end date: holders always see exactly what they own.
 | | |
 |---|---|
 | App | https://covrapp.vercel.app |
-| `covr` policy id (= script hash) | `de09d3ca1225493fe234fbc4e5d7f17e6a70178f8129ba4517893622` |
-| `covr` script address | `addr_test1wr0qn572zgj5j0lzxnaufewh79lx5uqh37qjnwj9z7ynvgska2pnn` |
+| `covr` policy id (= script hash) | [`de09d3ca1225493fe234fbc4e5d7f17e6a70178f8129ba4517893622`](https://preprod.cardanoscan.io/tokenPolicy/de09d3ca1225493fe234fbc4e5d7f17e6a70178f8129ba4517893622) |
+| `covr` script address | [`addr_test1wr0qn572zgj5j0lzxnaufewh79lx5uqh37qjnwj9z7ynvgska2pnn`](https://preprod.cardanoscan.io/address/addr_test1wr0qn572zgj5j0lzxnaufewh79lx5uqh37qjnwj9z7ynvgska2pnn) |
 | Settings launch tx | [`35e7d41a…fe82b`](https://preprod.cardanoscan.io/transaction/35e7d41afcdde745519ac991f3c23b3526524cda685e9239bd2ef9f40ddfe82b) |
 | First option written | [`deeb21d0…1e28c`](https://preprod.cardanoscan.io/transaction/deeb21d0a26558bc6b9b5db3789db61ebaab8b601657473b5db35b1cf491e28c) |
 | Protocol fee | 1% of the option price, to `c3350943…cb7080` |
@@ -223,8 +245,9 @@ order books can hold, list and settle Covr option tokens without asking Covr for
 Covr takes a **1% fee on every option price** paid, set at deployment and enforced by the
 validator. Revenue grows with the volume of options sold, with no liquidity to bootstrap
 and no treasury at risk. At the fair values above, 10M ADA kept under rolling 2-week calls
-pays ~3.1M ADA a year in option prices, and ~31,000 ADA a year to Covr. Natural next steps: cash-secured puts (the mirror image), a vault
-that writes covered calls on deposited ADA every week, and listing option tokens on DEXs.
+pays ~3.1M ADA a year in option prices, and ~31,000 ADA a year to Covr.
+
+Natural next steps: cash-secured puts (the mirror image), a vault that writes covered calls on deposited ADA every week, and listing option tokens on DEXs.
 
 ## Limits
 
@@ -243,3 +266,7 @@ Uses [contracts-library](https://github.com/input-output-hk/contracts-library) (
 [Yaci DevKit](https://devkit.yaci.xyz), [Vite](https://vite.dev), the
 [Geist](https://vercel.com/font) font and [Playwright](https://playwright.dev) for the
 browser tests. Everything else in this repository was written for Covr.
+
+## License
+
+[MIT](LICENSE)
