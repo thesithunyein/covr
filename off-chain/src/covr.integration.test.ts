@@ -11,9 +11,10 @@ import { launchSettings, ProtocolSettings } from "./settings.js";
 
 // End-to-end test of Covr against a real local devnet (Yaci DevKit): every
 // option action, the protocol fee, expiry, and the Settings pause gating
-// (Write and Buy blocked, exits always open). Gated like the gift-card
-// integration test: it runs only when INDEXER_URL is set and the blueprint is
-// bundled, and skips otherwise.
+// (Write and Buy blocked, exits always open). It runs only when INDEXER_URL is
+// set (by the devnet component's `just test`, or `just dev` in ../.env) and the
+// blueprint is bundled, and skips otherwise, so `just test` stays green with no
+// devnet. This file ends in `.test.ts`, so it never reaches the library build.
 
 for (const path of ["../.env", ".env.local", ".env"]) {
   if (existsSync(path)) loadDotenv({ path, override: false });
@@ -22,6 +23,17 @@ for (const path of ["../.env", ".env.local", ".env"]) {
 const indexerUrl = (process.env.INDEXER_URL ?? "").trim();
 const adminUrl = (process.env.YACI_ADMIN_URL ?? "http://localhost:10000").trim();
 const canRun = indexerUrl !== "" && hasBundledBlueprint();
+
+// Under CARDANO_INIT_REQUIRE_DEVNET (the end-to-end CI smoke test), a skip is a
+// failure once a devnet is actually live.
+const requireDevnet = (process.env.CARDANO_INIT_REQUIRE_DEVNET ?? "").trim() !== "";
+if (requireDevnet && indexerUrl !== "" && !hasBundledBlueprint()) {
+  describe("Covr options on a Yaci devnet", () => {
+    it("must run under CARDANO_INIT_REQUIRE_DEVNET (devnet is live)", () => {
+      throw new Error("Devnet is live but no bundled blueprint: build the on-chain component first.");
+    });
+  });
+}
 
 const ADA = 1_000_000n;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));

@@ -1,9 +1,9 @@
-import { getBundledValidators, hasBundledBlueprint } from "./contract.js";
+import { hasBundledBlueprint } from "./contract.js";
 import {
-  createGiftCardContractFromEnv,
+  createSettingsFromEnv,
   createWalletFromEnv,
+  type CovrEnv,
   DEPLOYMENT_FILE,
-  type GiftCardEnv,
   loadDeployment,
   loadEnv,
   resolveNetwork,
@@ -13,20 +13,18 @@ import {
   waitUntil,
 } from "./node.js";
 import { launchSettings } from "./settings.js";
-import { type CovrAsset, type CovrOption, LOVELACE } from "./covr.js";
+import { type CovrAsset, type CovrOption, getCovrValidator, LOVELACE } from "./covr.js";
 import { COVR_FILE, createCovrContractFromEnv, loadCovrFee, saveCovrFee } from "./node.js";
 
-// Runnable entry point for `just dev` / `npm start` and the Settings and gift
-// card commands. It submits real transactions when the blueprint is bundled and
-// the required environment variables are present, and degrades to guidance
-// otherwise. The blueprint is bundled from ../blueprint/plutus.json before this
-// runs (the npm "pre" hooks call scripts/bundle-blueprint.mjs).
+// Runnable entry point for `just dev` / `npm start`, the Settings commands and
+// the Covr option commands. It submits real transactions when the blueprint is
+// bundled and the required environment variables are present, and degrades to
+// guidance otherwise. The blueprint is bundled from ../blueprint/plutus.json
+// before this runs (the npm "pre" hooks call scripts/bundle-blueprint.mjs).
 //
-//   npm start                                 # status: blueprint + env + settings
+//   npm start                                  # status: blueprint + env + settings
 //   npx tsx src/cli.ts settings-init [delayMs] # launch the Settings instance
 //   npx tsx src/cli.ts pause | unpause         # propose + apply the pause flag
-//   npx tsx src/cli.ts create <name> <lovelace>
-//   npx tsx src/cli.ts redeem <createTxHash>
 //
 // Covr options (see ../spec/covr.md):
 //   npx tsx src/cli.ts covr-init [feeBps]     # fee to your wallet's key; saves covr.json
@@ -46,10 +44,8 @@ async function printStatus(): Promise<void> {
     return;
   }
 
-  const { giftCard, redeem } = getBundledValidators();
   console.log("Bundled on-chain blueprint:");
-  console.log(`  gift_card (mint):  ${giftCard.length} hex chars`);
-  console.log(`  redeem    (spend): ${redeem.length} hex chars`);
+  console.log(`  covr (mint + spend): ${getCovrValidator().length} hex chars`);
   console.log("");
 
   const env = loadEnv();
@@ -65,7 +61,7 @@ async function printStatus(): Promise<void> {
     console.log("  npx tsx src/cli.ts settings-init");
     return;
   }
-  const { settings } = await createGiftCardContractFromEnv({ env: env.env, deployment });
+  const { settings } = await createSettingsFromEnv({ env: env.env, deployment });
   try {
     const state = await settings.read();
     console.log(`Settings: pause_protocol = ${state.paused}`);
@@ -78,7 +74,7 @@ async function printStatus(): Promise<void> {
   }
 }
 
-function requireEnv(): GiftCardEnv {
+function requireEnv(): CovrEnv {
   if (!hasBundledBlueprint()) {
     throw new Error(
       "No blueprint bundled. Build on-chain first: " +
@@ -104,7 +100,7 @@ async function connect() {
         "npx tsx src/cli.ts settings-init",
     );
   }
-  return createGiftCardContractFromEnv({ env, deployment });
+  return createSettingsFromEnv({ env, deployment });
 }
 
 async function settingsInit(applyDelay: number): Promise<void> {
@@ -132,7 +128,7 @@ async function settingsInit(applyDelay: number): Promise<void> {
 
   console.log("Settings launched with pause_protocol = false.");
   console.log(`  tx: ${txHash}`);
-  console.log(`  saved to ${DEPLOYMENT_FILE}; gift cards are bound to it.`);
+  console.log(`  saved to ${DEPLOYMENT_FILE}; Covr is bound to it.`);
 }
 
 async function setPaused(paused: boolean): Promise<void> {
@@ -172,46 +168,6 @@ async function setPaused(paused: boolean): Promise<void> {
   console.log(`Applied: pause_protocol = ${paused}.`);
   console.log(`  tx: ${applyTx}`);
 }
-
-async function create(tokenName: string, lovelace: string): Promise<void> {
-  const { contract, wallet, provider } = await connect();
-
-  const address = await wallet.getChangeAddress();
-  const topped = await topupOnDevnet(provider, address, "10000"); // 10,000 ADA
-  if (topped) console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
-
-  const built = await contract.createGiftCard(tokenName, { lovelace: BigInt(lovelace) });
-  await built.sign(); // the wallet signs
-  await built.submit();
-  const { txHash } = built;
-  await waitForTx(provider, txHash, address);
-
-  console.log(`Gift card "${tokenName}" created.`);
-  console.log(`  tx: ${txHash}`);
-  console.log("Redeem it with:");
-  console.log(`  npx tsx src/cli.ts redeem ${txHash}`);
-}
-
-async function redeem(createTxHash: string): Promise<void> {
-  const { contract, provider, wallet } = await connect();
-
-  const giftCardUtxo = await contract.getGiftCardUtxo(createTxHash);
-  if (giftCardUtxo === undefined) {
-    throw new Error(
-      `No gift-card UTxO (output with an inline datum) found in tx ${createTxHash}.`,
-    );
-  }
-
-  const built = await contract.redeemGiftCard(giftCardUtxo);
-  await built.sign();
-  await built.submit();
-  const { txHash } = built;
-  await waitForTx(provider, txHash, await wallet.getChangeAddress());
-
-  console.log("Gift card redeemed; assets released to your wallet.");
-  console.log(`  tx: ${txHash}`);
-}
-
 
 async function connectCovr() {
   const env = requireEnv();
@@ -343,18 +299,6 @@ async function main(): Promise<void> {
     case "unpause":
       await setPaused(false);
       break;
-    case "create":
-      if (args.length < 2) {
-        throw new Error("usage: create <tokenName> <lovelace>");
-      }
-      await create(args[0]!, args[1]!);
-      break;
-    case "redeem":
-      if (args.length < 1) {
-        throw new Error("usage: redeem <createTxHash>");
-      }
-      await redeem(args[0]!);
-      break;
     case "covr-init": {
       const bps = Number(args[0] ?? "100");
       if (!Number.isSafeInteger(bps) || bps < 0 || bps > 10_000) {
@@ -381,7 +325,7 @@ async function main(): Promise<void> {
     default:
       throw new Error(
         `Unknown command "${command}". ` +
-          "Use: status | settings-init | pause | unpause | create | redeem | " +
+          "Use: status | settings-init | pause | unpause | " +
           "covr-init | covr-info | covr-write | covr-list | covr-buy | covr-exercise | " +
           "covr-reclaim | covr-cancel",
       );

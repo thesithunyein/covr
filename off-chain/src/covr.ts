@@ -28,7 +28,7 @@ import {
   bundledBlueprint,
   findSettingsUtxo,
   findValidator,
-  GiftCardProvider,
+  CovrProvider,
   LANGUAGE_VERSION,
   SettingsRef,
 } from "./contract.js";
@@ -185,7 +185,7 @@ export const DEFAULT_TTL_MS = 10 * 60_000;
 const COINS_PER_UTXO_SIZE = 4310;
 
 export type CovrContractInput = {
-  provider: GiftCardProvider;
+  provider: CovrProvider;
   network: NetworkInput;
   /** The wallet that pays, gets the change, and signs. */
   wallet: TxWallet;
@@ -204,7 +204,7 @@ export class CovrContract {
   readonly policyId: string;
   readonly scriptAddress: string;
   readonly fee: CovrFee;
-  private readonly provider: GiftCardProvider;
+  private readonly provider: CovrProvider;
   private readonly wallet: TxWallet;
   private readonly settings: SettingsRef;
   private readonly builder: TxBuilder;
