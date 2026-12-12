@@ -3,8 +3,14 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["vite/client"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "vite/client"
+    ],
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
@@ -12,9 +18,22 @@
     "allowImportingTsExtensions": false,
     "baseUrl": ".",
     "paths": {
-      "@meshsdk/core": ["./node_modules/@meshsdk/core"],
-      "@noble/hashes/*": ["./node_modules/@noble/hashes/*"]
+      "@meshsdk/core": [
+        "./node_modules/@meshsdk/core"
+      ],
+      "@noble/hashes/*": [
+        "./node_modules/@noble/hashes/*"
+      ],
+      "@contracts-library/meshjs": [
+        "./node_modules/@contracts-library/meshjs"
+      ],
+      "@contracts-library/meshjs/*": [
+        "./node_modules/@contracts-library/meshjs/*"
+      ]
     }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": [
+    "src",
+    "vite.config.ts"
+  ]
 }
