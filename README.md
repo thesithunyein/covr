@@ -249,6 +249,43 @@ pays ~3.1M ADA a year in option prices, and ~31,000 ADA a year to Covr.
 
 Natural next steps: cash-secured puts (the mirror image), a vault that writes covered calls on deposited ADA every week, and listing option tokens on DEXs.
 
+## FAQ
+
+**What happens if nobody buys my option?**
+Nothing is lost. Cancel it at any time to get the asset back and burn the token, or take it
+back after the end date.
+
+**What if the price rises far above the buy price?**
+The holder will use the option, so the writer sells at the buy price they chose and keeps the
+option price. They give up gains above the buy price. That is the trade a covered call makes:
+income now in exchange for capped upside.
+
+**What is the most a buyer can lose?**
+What they paid: the option price, the 1% fee on it and the network fee. If the option is not
+worth using, the buyer simply does not use it.
+
+**Can an option be resold?**
+Yes. It is a native token, so it can be sent, sold on a DEX or held in any wallet. Whoever
+holds it at the time can exercise; the validator checks the token, not the original buyer.
+
+**Who holds the locked assets?**
+No one. Each option is its own UTxO at the `covr` script address. Only the validator rules
+can move it; there is no admin key that can take funds.
+
+**What if Covr is paused, or the website goes down?**
+A pause blocks only Write and Buy; Exercise, Reclaim and Cancel always work. The contract
+does not depend on the website: the [CLI](#command-line) and the off-chain library build every
+action, and the web app can be run locally from this repository.
+
+**Why no price oracle?**
+Settlement is physical: the holder pays the buy price and receives the asset. The holder
+decides whether that is worth doing, so the contract never needs to know the market price.
+There is no feed to manipulate or to go stale.
+
+**Is it audited?**
+Not yet. The validator is covered by 45 tests, 32 of them attacks, plus end-to-end tests on a
+devnet and in the browser. See [Limits](#limits).
+
 ## Limits
 
 - Not audited. The contracts-library dependency is pre-release (v0.x).

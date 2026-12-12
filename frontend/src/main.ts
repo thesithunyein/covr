@@ -363,6 +363,7 @@ function renderMarket() {
       })
       .join("")}</div>`;
   }
+  el.insertAdjacentHTML("beforeend", faq());
   wireConnect(el);
   el.querySelectorAll<HTMLButtonElement>("[data-goto]").forEach((b) => (b.onclick = () => showTab("write")));
   el.querySelector<HTMLButtonElement>("[data-scroll]")!.onclick = () =>
@@ -373,6 +374,27 @@ function renderMarket() {
       run("Buy", () => covr!.buyOption(o));
     };
   });
+}
+
+function faq(): string {
+  const pct = fee ? fee.bps / 100 : 1;
+  const qa: [string, string][] = [
+    ["What do I get when I write an option?",
+      "The option price, sent to your wallet the moment someone buys. It is yours to keep, whatever happens next."],
+    ["What can I lose when I buy one?",
+      `Only what you paid: the option price, plus a ${pct}% fee on it and the network fee. Use the option only if it is worth it.`],
+    ["When do I get my asset back?",
+      "Cancel any time before someone buys. After a sale, take it back once the end date passes, if the option was not used."],
+    ["Can I sell my option to someone else?",
+      "Yes. The option is a token in your wallet. Send it or sell it like any other token: whoever holds it can use it."],
+    ["Who holds the locked assets?",
+      "No company does. Each option sits in its own smart contract output on Cardano, and only the rules can move it."],
+    ["What if Covr is paused?",
+      "A pause only stops new options and new buys. Using, cancelling and taking back always work."],
+  ];
+  return `<h2 id="faq">Questions</h2><div class="faq">${qa
+    .map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`)
+    .join("")}</div>`;
 }
 
 const PRESETS: [string, number][] = [
