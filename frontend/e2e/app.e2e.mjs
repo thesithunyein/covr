@@ -50,7 +50,7 @@ async function openApp(browser, wallet, label) {
 
 async function act(page, selector, label) {
   await page.click(selector);
-  await page.waitForSelector(`.toast.ok:has-text("${label} confirmed")`, { timeout: 180_000 });
+  await page.waitForSelector(`.toast.ok:has-text("${label}: done")`, { timeout: 180_000 });
   const err = await page.$(".toast.err");
   if (err) throw new Error(await err.innerText());
   await sleep(2500); // let the app refresh its view
@@ -82,7 +82,7 @@ try {
   await tab(b, "mine");
   await b.waitForSelector("[data-exercise]:not([disabled])", { timeout: 60_000 });
   await b.screenshot({ path: `${SHOTS}3-holding.png` });
-  await act(b, "[data-exercise]", "Exercise");
+  await act(b, "[data-exercise]", "Use option");
 
   // Writer: writes another and cancels it while unsold.
   await tab(w, "write");

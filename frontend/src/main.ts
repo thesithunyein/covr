@@ -1,3 +1,4 @@
+import "@fontsource-variable/geist";
 import "./style.css";
 
 import {
@@ -91,39 +92,59 @@ function contract(): CovrContract {
   });
 }
 
+// ------------------------------------------------------------------ icons ---
+// Small line icons (24 px grid, 1.8 stroke), drawn for Covr.
+const icon = (d: string) =>
+  `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  wallet: icon('<path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/><path d="M21 12h-5a2 2 0 0 0 0 4h5v-4Z"/>'),
+  arrow: icon('<path d="M5 12h14M13 6l6 6-6 6"/>'),
+  down: icon('<path d="M12 5v14M6 13l6 6 6-6"/>'),
+  external: icon('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
+  lock: icon('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+  coin: icon('<circle cx="12" cy="12" r="9"/><path d="M14.5 9.5c-.5-1-1.5-1.5-2.5-1.5-1.4 0-2.5.8-2.5 2s1.1 1.6 2.5 2 2.5.8 2.5 2-1.1 2-2.5 2c-1 0-2-.5-2.5-1.5M12 6.5v1.5M12 16v1.5"/>'),
+  check: icon('<path d="M20 6 9 17l-5-5"/>'),
+};
+
 // ---------------------------------------------------------------- helpers ---
+
 
 const ada = (lovelace: bigint) =>
   `${(Number(lovelace) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 6 })} ADA`;
 
-function showAsset(a: CovrAsset): string {
-  if (a.policyId === "") return ada(a.amount);
-  let name = a.assetName;
+function assetLabel(a: Pick<CovrAsset, "policyId" | "assetName">): string {
+  if (a.policyId === "") return "ADA";
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(
       Uint8Array.from(a.assetName.match(/../g) ?? [], (b) => parseInt(b, 16)),
     );
-    if (/^[\x20-\x7e]+$/.test(text)) name = text;
+    if (/^[\x20-\x7e]{1,24}$/.test(text)) return text;
   } catch {
-    // not UTF-8: keep the hex name
+    // not UTF-8
   }
-  return `${a.amount.toLocaleString()} ${name || a.policyId.slice(0, 8) + "…"}`;
+  return `${a.policyId.slice(0, 6)}…`;
 }
+
+const showAsset = (a: CovrAsset) =>
+  a.policyId === "" ? ada(a.amount) : `${a.amount.toLocaleString()} ${assetLabel(a)}`;
 
 function timeLeft(expiry: number): string {
   const ms = expiry - Date.now();
-  if (ms <= 0) return "expired";
+  if (ms <= 0) return "Ended";
   const m = Math.floor(ms / 60_000);
-  if (m < 60) return `${m} min`;
+  if (m < 60) return `${m}m`;
   const h = Math.floor(m / 60);
-  if (h < 48) return `${h} h ${m % 60} min`;
-  return `${Math.floor(h / 24)} d ${h % 24} h`;
+  if (h < 48) return `${h}h ${m % 60}m`;
+  return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
+
+const date = (ms: number) =>
+  new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 const escape = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-function toast(html: string, kind: "ok" | "err" | "info" = "info", ms = 9000) {
+function toast(html: string, kind: "ok" | "err" | "info" = "info", ms = 8000) {
   const el = document.createElement("div");
   el.className = `toast ${kind}`;
   el.innerHTML = html;
@@ -131,9 +152,17 @@ function toast(html: string, kind: "ok" | "err" | "info" = "info", ms = 9000) {
   setTimeout(() => el.remove(), ms);
 }
 
+/** A short, plain reason for a failure, without stack traces. */
 function errorText(err: unknown): string {
-  const e = err as { message?: string; info?: string };
-  return escape(String(e?.info ?? e?.message ?? err)).slice(0, 400);
+  const e = err as { message?: string; info?: string; code?: string };
+  const raw = String(e?.info ?? e?.message ?? err);
+  if (/ERR_NETWORK|Network Error|fetch failed|Failed to fetch/i.test(raw + JSON.stringify(err ?? ""))) {
+    return "Check your connection and try again.";
+  }
+  if (raw.startsWith("{") || raw === "[object Object]") return "Please try again.";
+  if (/declin|reject|cancel/i.test(raw) && /user|sign/i.test(raw)) return "You declined in your wallet.";
+  if (/insufficient|not enough|INSUFFICIENT/i.test(raw)) return "Not enough funds in your wallet.";
+  return escape(raw.split("\n")[0]!).slice(0, 160);
 }
 
 async function waitFor(txHash: string): Promise<void> {
@@ -147,21 +176,21 @@ async function waitFor(txHash: string): Promise<void> {
   }
 }
 
-/** Build → sign in the wallet → submit → wait → refresh, with toasts. */
+/** Build → sign in the wallet → submit → wait → refresh. */
 async function run(label: string, build: () => Promise<BuiltTx>) {
   if (busy) return;
   busy = true;
   render();
   try {
     const built = await build();
-    toast(`${label}: confirm in your wallet…`);
+    toast("Confirm in your wallet");
     await built.sign();
     await built.submit();
-    toast(`${label} submitted · <a href="${EXPLORER}${built.txHash}" target="_blank" rel="noreferrer">view tx</a>`, "ok", 15000);
+    toast(`Sent<a href="${EXPLORER}${built.txHash}" target="_blank" rel="noreferrer">View ${ICON.external}</a>`, "info", 12000);
     await waitFor(built.txHash);
-    toast(`${label} confirmed`, "ok");
+    toast(`${label}: done`, "ok");
   } catch (err) {
-    toast(`${label} failed: ${errorText(err)}`, "err", 15000);
+    toast(`${label} failed. ${errorText(err)}`, "err", 12000);
   } finally {
     busy = false;
     await refresh();
@@ -183,7 +212,7 @@ async function refresh() {
       ? decodeSettings(settingsUtxo.output.plutusData).state.paused
       : null;
   } catch (err) {
-    toast(`Could not read the chain: ${errorText(err)}`, "err");
+    toast(`Can't reach the network. ${errorText(err)}`, "err");
   }
   render();
 }
@@ -203,21 +232,42 @@ async function connect(name: string) {
     wallet = await BrowserWallet.enable(name);
     walletName = name;
     if ((await wallet.getNetworkId()) !== 0) {
-      toast("Switch your wallet to a test network (preprod).", "err");
+      toast("Switch your wallet to Preprod.", "err");
     }
     myKeyHash = deserializeAddress(await wallet.getChangeAddress()).pubKeyHash;
-    toast(`Connected ${escape(name)}`, "ok");
   } catch (err) {
     wallet = null;
-    toast(`Could not connect: ${errorText(err)}`, "err");
+    toast(`Could not connect. ${errorText(err)}`, "err");
   }
   await refresh();
+}
+
+function openWalletMenu() {
+  const el = $("#wallet");
+  el.querySelector(".menu")?.remove();
+  const installed = BrowserWallet.getInstalledWallets();
+  if (installed.length === 0) {
+    toast("No wallet found. Install Eternl or Lace.", "err");
+    return;
+  }
+  const menu = document.createElement("div");
+  menu.className = "menu";
+  for (const w of installed) {
+    const b = document.createElement("button");
+    b.innerHTML = `<img src="${w.icon}" alt="" /> ${escape(w.name)}`;
+    b.onclick = () => {
+      menu.remove();
+      connect(w.id);
+    };
+    menu.append(b);
+  }
+  el.append(menu);
 }
 
 function renderWallet() {
   const el = $("#wallet");
   if (wallet) {
-    el.innerHTML = `<button class="btn" id="disconnect">${escape(walletName)} · ${myKeyHash.slice(0, 6)}…</button>`;
+    el.innerHTML = `<button class="btn" id="disconnect" title="Disconnect">${escape(walletName)} · ${myKeyHash.slice(0, 6)}</button>`;
     $("#disconnect").onclick = () => {
       wallet = null;
       myKeyHash = "";
@@ -225,71 +275,98 @@ function renderWallet() {
     };
     return;
   }
-  el.innerHTML = `<button class="btn primary" id="connect">Connect wallet</button>`;
-  $("#connect").onclick = () => {
-    const installed = BrowserWallet.getInstalledWallets();
-    if (installed.length === 0) {
-      toast("No CIP-30 wallet found. Install Eternl or Lace and switch it to Preprod.", "err");
-      return;
-    }
-    const menu = document.createElement("div");
-    menu.className = "menu";
-    for (const w of installed) {
-      const b = document.createElement("button");
-      b.innerHTML = `<img src="${w.icon}" alt="" /> ${escape(w.name)}`;
-      b.onclick = () => {
-        menu.remove();
-        connect(w.id);
-      };
-      menu.append(b);
-    }
-    el.append(menu);
-  };
+  el.innerHTML = `<button class="btn primary" id="connect">${ICON.wallet}Connect wallet</button>`;
+  $("#connect").onclick = openWalletMenu;
+}
+
+const connectButton = `<button class="btn primary" data-connect>${ICON.wallet}Connect wallet</button>`;
+function wireConnect(root: HTMLElement) {
+  root.querySelectorAll<HTMLButtonElement>("[data-connect]").forEach((b) => (b.onclick = openWalletMenu));
 }
 
 // ----------------------------------------------------------------- render ---
 
-function optionCard(o: CovrOption, actions: string): string {
-  const t = o.terms;
-  const yieldPct = t.underlying.policyId === "" ? (Number(t.premium) / Number(t.underlying.amount)) * 100 : null;
+const STATUS: Record<CovrOption["status"], [string, string]> = {
+  open: ["For sale", "open"],
+  sold: ["Active", "sold"],
+  "expired-sold": ["Ended", "ended"],
+  "expired-unsold": ["Ended", "ended"],
+};
+
+function card(o: CovrOption, rows: [string, string][], action: string): string {
+  const [label, cls] = STATUS[o.status];
   return `
     <article class="card">
-      <header>
-        <span class="badge ${o.status}">${o.status.replace("-", " ")}</span>
-        <span class="id" title="${t.tokenName}">#${t.tokenName.slice(0, 10)}</span>
-      </header>
-      <dl class="terms">
-        <dt>Underlying</dt><dd>${showAsset(t.underlying)}</dd>
-        <dt>Strike</dt><dd>${showAsset(t.strike)}</dd>
-        <dt>Premium</dt><dd>${ada(t.premium)}${yieldPct !== null ? ` · ${yieldPct.toFixed(2)}%` : ""}</dd>
-        <dt>Expires</dt><dd title="${new Date(t.expiry).toLocaleString()}">${timeLeft(t.expiry)}</dd>
-        <dt>Writer</dt><dd class="id">${t.writer.slice(0, 10)}…${t.writer === myKeyHash ? " (you)" : ""}</dd>
-      </dl>
-      <div class="actions">${actions}</div>
+      <div class="title">
+        <span class="big">${showAsset(o.terms.underlying)}</span>
+        <span class="tag ${cls}">${label}</span>
+      </div>
+      <dl class="rows">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
+      ${action}
     </article>`;
 }
 
+const head = (title: string, sub: string) =>
+  `<div class="head"><h1>${title}</h1><p class="sub">${sub}</p></div>`;
+
 function renderMarket() {
-  const open = options.filter((o) => o.status === "open");
   const el = $("#tab-market");
-  const intro = `<h2>Open options</h2>
-    <p class="lead">Buy the right to purchase the underlying at the strike before expiry.
-    You pay the premium to the writer${fee ? ` plus a ${fee.bps / 100}% protocol fee` : ""}; the option token goes to your wallet and can be traded.</p>`;
+  const open = options.filter((o) => o.status === "open");
+  const locked = options
+    .filter((o) => !o.status.startsWith("expired") && o.terms.underlying.policyId === "")
+    .reduce((sum, o) => sum + o.terms.underlying.amount, 0n);
+  const hero = `
+    <section class="hero">
+      <p class="eyebrow">Covered calls on Cardano</p>
+      <h1>Earn on what you <span class="glow">hold.</span></h1>
+      <div class="hero-row">
+        <p class="sub">Sell the right to buy your tokens at a set price. Get paid today. Keep them if the option is not used.</p>
+        <div class="cta">
+          <button class="btn primary" data-goto="write">Write an option${ICON.arrow}</button>
+          <button class="btn" data-scroll>Browse options${ICON.down}</button>
+        </div>
+      </div>
+      <div class="stats">
+        <div><b>${open.length}</b><span>Options for sale</span></div>
+        <div><b>${(Number(locked) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 0 })} ADA</b><span>Locked in options</span></div>
+        <div><b>${fee ? fee.bps / 100 : 0}%</b><span>Fee on the option price</span></div>
+      </div>
+    </section>
+    <section class="steps">
+      <div class="step"><span class="step-icon">${ICON.lock}</span><i>01</i><h3>Lock</h3><p>Lock ADA or a token and set your prices.</p></div>
+      <div class="step"><span class="step-icon">${ICON.coin}</span><i>02</i><h3>Earn</h3><p>Get the option price as soon as someone buys.</p></div>
+      <div class="step"><span class="step-icon">${ICON.check}</span><i>03</i><h3>Settle</h3><p>They buy at your price, or you take it back.</p></div>
+    </section>
+    <h2 id="for-sale">For sale</h2>`;
   if (open.length === 0) {
-    el.innerHTML = `${intro}<div class="empty">No open options right now. Write the first one.</div>`;
-    return;
+    el.innerHTML = `${hero}<div class="empty">No options for sale right now.<br />
+      <button class="btn" data-goto="write">Write the first one</button></div>`;
+  } else {
+    el.innerHTML = `${hero}<div class="grid">${open
+      .map((o) => {
+        const t = o.terms;
+        const cost = t.premium + feeFor(t.premium, fee!.bps);
+        const mine = t.writer === myKeyHash;
+        const action = !wallet
+          ? connectButton.replace('class="btn primary"', 'class="btn primary wide"')
+          : `<button class="btn primary wide" data-buy="${t.tokenName}" ${mine || paused || busy ? "disabled" : ""}>
+              ${mine ? "Your option" : paused ? "Paused" : `Buy for ${ada(cost)}`}</button>`;
+        return card(
+          o,
+          [
+            ["Buy price", showAsset(t.strike)],
+            ["Option price", ada(cost)],
+            ["Ends in", `<span title="${date(t.expiry)}">${timeLeft(t.expiry)}</span>`],
+          ],
+          action,
+        );
+      })
+      .join("")}</div>`;
   }
-  el.innerHTML = `${intro}<div class="grid">${open
-    .map((o) => {
-      const mine = o.terms.writer === myKeyHash;
-      const cost = o.terms.premium + feeFor(o.terms.premium, fee!.bps);
-      return optionCard(
-        o,
-        `<button class="btn primary" data-buy="${o.terms.tokenName}" ${!wallet || mine || paused || busy ? "disabled" : ""}>
-          ${mine ? "Your option" : `Buy for ${ada(cost)}`}</button>`,
-      );
-    })
-    .join("")}</div>`;
+  wireConnect(el);
+  el.querySelectorAll<HTMLButtonElement>("[data-goto]").forEach((b) => (b.onclick = () => showTab("write")));
+  el.querySelector<HTMLButtonElement>("[data-scroll]")!.onclick = () =>
+    document.getElementById("for-sale")?.scrollIntoView({ behavior: "smooth" });
   el.querySelectorAll<HTMLButtonElement>("[data-buy]").forEach((b) => {
     b.onclick = () => {
       const o = options.find((x) => x.terms.tokenName === b.dataset.buy)!;
@@ -298,46 +375,71 @@ function renderMarket() {
   });
 }
 
+const PRESETS: [string, number][] = [
+  ["1 day", 1],
+  ["1 week", 7],
+  ["1 month", 30],
+];
+
 function renderWrite() {
   const el = $("#tab-write");
   if (el.dataset.ready) return updateSummary();
   el.dataset.ready = "1";
-  const soon = new Date(Date.now() + 7 * 24 * 3600_000);
-  soon.setMinutes(soon.getMinutes() - soon.getTimezoneOffset());
   el.innerHTML = `
-    <h2>Write a covered call</h2>
-    <p class="lead">Lock an asset you hold and earn a premium. If a buyer exercises before expiry you receive the strike;
-    otherwise you take your asset back after expiry. Unsold options can be cancelled at any time.</p>
-    <form class="write" id="write-form">
-      <label>Underlying (what you lock)
-        <div class="row">
-          <select name="uKind"><option value="ada">ADA</option><option value="token">Token</option></select>
-          <input name="uAmount" type="number" min="0" step="any" value="100" required />
-        </div>
-      </label>
-      <label>Underlying token unit (policy id + hex name)
-        <input name="uUnit" placeholder="only for a token" />
-      </label>
-      <label>Strike (what the buyer pays you on exercise)
-        <div class="row">
-          <select name="sKind"><option value="ada">ADA</option><option value="token">Token</option></select>
-          <input name="sAmount" type="number" min="0" step="any" value="120" required />
-        </div>
-      </label>
-      <label>Strike token unit (policy id + hex name)
-        <input name="sUnit" placeholder="only for a token" />
-      </label>
-      <label>Premium (ADA, paid to you when it sells)
-        <input name="premium" type="number" min="1" step="any" value="5" required />
-      </label>
-      <label>Expiry
-        <input name="expiry" type="datetime-local" value="${soon.toISOString().slice(0, 16)}" required />
-      </label>
-      <div class="summary full" id="write-summary"></div>
-      <div class="full"><button class="btn primary" id="write-submit" type="submit">Write option</button></div>
+    ${head("Write an option", "Lock an asset. Get paid now. Take it back if the option is not used.")}
+    <form class="write" id="write-form" novalidate>
+      <div class="fields">
+        <label>You lock
+          <div class="amount">
+            <input name="uAmount" type="number" min="0" step="any" value="100" inputmode="decimal" />
+            <select name="uKind"><option value="ada">ADA</option><option value="token">Token</option></select>
+          </div>
+        </label>
+        <label data-for="uKind" hidden>Token ID <small>Policy ID + asset name, in hex</small>
+          <input name="uUnit" autocomplete="off" spellcheck="false" />
+        </label>
+        <label>Buy price <small>The buyer pays you this to take what you lock</small>
+          <div class="amount">
+            <input name="sAmount" type="number" min="0" step="any" value="120" inputmode="decimal" />
+            <select name="sKind"><option value="ada">ADA</option><option value="token">Token</option></select>
+          </div>
+        </label>
+        <label data-for="sKind" hidden>Token ID <small>Policy ID + asset name, in hex</small>
+          <input name="sUnit" autocomplete="off" spellcheck="false" />
+        </label>
+        <label>Option price <small>You get this in ADA when someone buys the option</small>
+          <input name="premium" type="number" min="1" step="any" value="5" inputmode="decimal" />
+        </label>
+        <label>Ends
+          <div class="presets">${PRESETS.map(([l, d]) => `<button type="button" data-days="${d}"${d === 7 ? ' class="on"' : ""}>${l}</button>`).join("")}</div>
+          <input name="expiry" type="datetime-local" />
+        </label>
+      </div>
+      <aside class="summary" id="write-summary"></aside>
     </form>`;
   const form = $<HTMLFormElement>("#write-form");
-  form.oninput = updateSummary;
+  const setDays = (days: number) => {
+    const d = new Date(Date.now() + days * 86_400_000);
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    form.expiry.value = d.toISOString().slice(0, 16);
+    form.querySelectorAll<HTMLButtonElement>("[data-days]").forEach((b) => b.classList.toggle("on", Number(b.dataset.days) === days));
+  };
+  setDays(7);
+  form.querySelectorAll<HTMLButtonElement>("[data-days]").forEach((b) => {
+    b.onclick = () => {
+      setDays(Number(b.dataset.days));
+      updateSummary();
+    };
+  });
+  form.oninput = (e) => {
+    if ((e.target as HTMLElement).getAttribute("name") === "expiry") {
+      form.querySelectorAll("[data-days]").forEach((b) => b.classList.remove("on"));
+    }
+    form.querySelectorAll<HTMLElement>("[data-for]").forEach((l) => {
+      l.hidden = (form.elements.namedItem(l.dataset.for!) as HTMLSelectElement).value !== "token";
+    });
+    updateSummary();
+  };
   form.onsubmit = (e) => {
     e.preventDefault();
     let input;
@@ -353,10 +455,12 @@ function renderWrite() {
 }
 
 function asset(kind: string, amount: string, unit: string): CovrAsset {
-  if (kind === "ada") return { ...LOVELACE, amount: BigInt(Math.round(Number(amount) * 1e6)) };
+  const n = Number(amount);
+  if (!(n > 0)) throw new Error("Enter an amount above 0.");
+  if (kind === "ada") return { ...LOVELACE, amount: BigInt(Math.round(n * 1e6)) };
   const u = unit.trim().toLowerCase();
-  if (!/^[0-9a-f]{56}([0-9a-f]{2}){0,32}$/.test(u)) throw new Error("Enter a token unit: policy id (56 hex) + hex asset name");
-  return { policyId: u.slice(0, 56), assetName: u.slice(56), amount: BigInt(Math.round(Number(amount))) };
+  if (!/^[0-9a-f]{56}([0-9a-f]{2}){0,32}$/.test(u)) throw new Error("Enter a valid token ID.");
+  return { policyId: u.slice(0, 56), assetName: u.slice(56), amount: BigInt(Math.round(n)) };
 }
 
 function readForm() {
@@ -366,99 +470,123 @@ function readForm() {
   const strike = asset(get("sKind"), get("sAmount"), get("sUnit"));
   const premium = BigInt(Math.round(Number(get("premium")) * 1e6));
   const expiry = new Date(get("expiry")).getTime();
-  if (underlying.amount <= 0n || strike.amount <= 0n) throw new Error("Amounts must be positive");
-  if (premium < 1_000_000n) throw new Error("The premium must be at least 1 ADA");
-  if (!(expiry > Date.now() + 60_000)) throw new Error("Expiry must be in the future");
+  if (premium < 1_000_000n) throw new Error("The option price must be at least 1 ADA.");
+  if (!(expiry > Date.now() + 60_000)) throw new Error("Pick an end date in the future.");
   return { underlying, strike, premium, expiry };
 }
 
 function updateSummary() {
   const s = document.querySelector<HTMLElement>("#write-summary");
-  const submit = document.querySelector<HTMLButtonElement>("#write-submit");
-  if (!s || !submit) return;
+  if (!s) return;
+  let body: string;
+  let ok = true;
   try {
     const i = readForm();
-    const youGet = fee ? ada(i.premium) : "";
-    s.innerHTML = `You lock <b>${showAsset(i.underlying)}</b>. A buyer pays you <b>${youGet}</b> for the option.
-      Until <b>${new Date(i.expiry).toLocaleString()}</b> they may buy your underlying for <b>${showAsset(i.strike)}</b>.
-      If they don't, you take the underlying back after expiry.`;
+    body = `<div class="earn">${ada(i.premium)}<span>You earn this when it sells</span></div>
+      <ul>
+        <li>You lock <b>${showAsset(i.underlying)}</b> now.</li>
+        <li>If the buyer uses it by <b>${date(i.expiry)}</b>, you get <b>${showAsset(i.strike)}</b>.</li>
+        <li>If not, you take back your <b>${showAsset(i.underlying)}</b>.</li>
+      </ul>`;
   } catch (err) {
-    s.innerHTML = `<span class="notice">${errorText(err)}</span>`;
+    ok = false;
+    body = `<p class="warn">${errorText(err)}</p>`;
   }
-  submit.disabled = !wallet || busy || paused === true;
-  submit.textContent = !wallet ? "Connect a wallet to write" : paused ? "Protocol paused" : busy ? "Working…" : "Write option";
+  const label = paused ? "Paused" : busy ? "Working…" : "Write option";
+  s.innerHTML = `<h3>Summary</h3>${body}
+    ${!wallet ? connectButton.replace('class="btn primary"', 'class="btn primary wide"') : `<button class="btn primary wide" id="write-submit" type="submit" ${!ok || busy || paused ? "disabled" : ""}>${label}</button>`}
+    <p class="note">You can cancel any time before it sells.</p>`;
+  wireConnect(s);
 }
 
 async function renderMine() {
   const el = $("#tab-mine");
+  const intro = head("Portfolio", "Options you own and options you wrote.");
   if (!wallet) {
-    el.innerHTML = `<h2>My options</h2><div class="empty">Connect a wallet to see the options you hold and the ones you wrote.</div>`;
+    el.innerHTML = `${intro}<div class="empty">Connect a wallet to see your options.<br />${connectButton}</div>`;
+    wireConnect(el);
     return;
   }
   const held = await heldTokens();
-  const holding = options.filter((o) => held.has(o.terms.tokenName));
+  const owned = options.filter((o) => held.has(o.terms.tokenName));
   const written = options.filter((o) => o.terms.writer === myKeyHash);
 
-  const holdingHtml = holding.length
-    ? `<div class="grid">${holding
-        .map((o) =>
-          optionCard(
+  const ownedHtml = owned.length
+    ? `<div class="grid">${owned
+        .map((o) => {
+          const t = o.terms;
+          const live = o.status === "sold";
+          return card(
             o,
-            `<button class="btn primary" data-exercise="${o.terms.tokenName}" ${o.status !== "sold" || busy ? "disabled" : ""}>
-              Exercise: pay ${showAsset(o.terms.strike)}</button>`,
-          ),
-        )
+            [
+              ["You pay", showAsset(t.strike)],
+              ["You get", showAsset(t.underlying)],
+              ["Ends in", `<span title="${date(t.expiry)}">${timeLeft(t.expiry)}</span>`],
+            ],
+            `<button class="btn primary wide" data-exercise="${t.tokenName}" ${!live || busy ? "disabled" : ""}>
+              ${live ? "Use option" : "Ended"}</button>`,
+          );
+        })
         .join("")}</div>`
-    : `<div class="empty">You hold no option tokens.</div>`;
+    : `<div class="empty">You don't own any options yet.</div>`;
 
   const writtenHtml = written.length
     ? `<div class="grid">${written
         .map((o) => {
-          const act =
+          const t = o.terms;
+          const action =
             o.status === "open"
-              ? `<button class="btn" data-cancel="${o.terms.tokenName}" ${busy ? "disabled" : ""}>Cancel</button>`
-              : o.status.startsWith("expired")
-                ? `<button class="btn primary" data-reclaim="${o.terms.tokenName}" ${busy ? "disabled" : ""}>Reclaim underlying</button>`
-                : `<span class="lead">Sold; the holder may exercise until expiry.</span>`;
-          return optionCard(o, act);
+              ? `<button class="btn wide" data-cancel="${t.tokenName}" ${busy ? "disabled" : ""}>Cancel</button>`
+              : o.status === "sold"
+                ? `<p class="note">Sold. The buyer can use it until ${date(t.expiry)}.</p>`
+                : `<button class="btn primary wide" data-reclaim="${t.tokenName}" ${busy ? "disabled" : ""}>Take back ${showAsset(t.underlying)}</button>`;
+          return card(
+            o,
+            [
+              ["Buy price", showAsset(t.strike)],
+              ["Option price", ada(t.premium)],
+              ["Ends in", `<span title="${date(t.expiry)}">${timeLeft(t.expiry)}</span>`],
+            ],
+            action,
+          );
         })
         .join("")}</div>`
-    : `<div class="empty">You have not written any options that are still locked.</div>`;
+    : `<div class="empty">You haven't written any options.</div>`;
 
-  el.innerHTML = `<h2>My options</h2>
-    <p class="lead">Exercise, reclaim and cancel always work, even while the protocol is paused.</p>
-    <h3>Holding (option tokens in your wallet)</h3>${holdingHtml}
-    <h3>Written by you</h3>${writtenHtml}`;
+  el.innerHTML = `${intro}<h2>You own</h2>${ownedHtml}<h2>You wrote</h2>${writtenHtml}`;
 
   const byToken = (t: string) => options.find((o) => o.terms.tokenName === t)!;
   el.querySelectorAll<HTMLButtonElement>("[data-exercise]").forEach((b) => {
-    b.onclick = () => run("Exercise", () => covr!.exerciseOption(byToken(b.dataset.exercise!)));
+    b.onclick = () => run("Use option", () => covr!.exerciseOption(byToken(b.dataset.exercise!)));
   });
   el.querySelectorAll<HTMLButtonElement>("[data-cancel]").forEach((b) => {
     b.onclick = () => run("Cancel", () => covr!.cancelOption(byToken(b.dataset.cancel!)));
   });
   el.querySelectorAll<HTMLButtonElement>("[data-reclaim]").forEach((b) => {
-    b.onclick = () => run("Reclaim", () => covr!.reclaimOption(byToken(b.dataset.reclaim!)));
+    b.onclick = () => run("Take back", () => covr!.reclaimOption(byToken(b.dataset.reclaim!)));
   });
 }
 
-function renderSetupProblem(): boolean {
-  const problems: string[] = [];
-  if (!provider) problems.push("Set VITE_PROVIDER_URL or VITE_BLOCKFROST_PROJECT_ID in frontend/.env.local (see .env.example).");
-  if (!deployment) problems.push("No off-chain/settings.json: launch Settings with <code>just -f off-chain/Justfile settings-init</code>.");
-  if (!fee) problems.push("No off-chain/covr.json: run <code>just -f off-chain/Justfile covr-init</code>.");
-  if (problems.length === 0) return false;
-  $("#tab-market").innerHTML = `<h2>Setup needed</h2><div class="empty">${problems.join("<br />")}</div>`;
+function renderUnavailable(): boolean {
+  if (provider && deployment && fee) return false;
+  // Setup details go to the console for whoever runs the site.
+  if (!provider) console.warn("Covr: set VITE_PROVIDER_URL or VITE_BLOCKFROST_PROJECT_ID (frontend/.env.example).");
+  if (!deployment) console.warn("Covr: off-chain/settings.json is missing (just -f off-chain/Justfile settings-init).");
+  if (!fee) console.warn("Covr: off-chain/covr.json is missing (just -f off-chain/Justfile covr-init).");
+  $("#tab-market").innerHTML = `${head("Opening soon", "Covr is not live on this network yet.")}`;
   return true;
 }
 
 function render() {
-  $("#network").textContent = NETWORK;
+  const label = NETWORK === "devnet" ? "Local" : NETWORK[0]!.toUpperCase() + NETWORK.slice(1);
+  $("#network").textContent = label;
+  $("#foot-network").textContent = label.toLowerCase();
   const p = $("#protocol");
-  p.textContent = paused === null ? "Protocol: …" : paused ? "Protocol paused: exits only" : "Protocol live";
-  p.className = `pill ${paused === null ? "" : paused ? "paused" : "ok"}`;
+  p.textContent = paused === null ? "" : paused ? "Paused" : "Live";
+  p.className = `dot ${paused === null ? "" : paused ? "paused" : "ok"}`;
+  p.title = paused ? "New options and purchases are paused. Using, cancelling and taking back still work." : "";
   renderWallet();
-  if (renderSetupProblem()) return;
+  if (renderUnavailable()) return;
   renderMarket();
   renderWrite();
   void renderMine();
@@ -466,17 +594,22 @@ function render() {
 
 // ------------------------------------------------------------------- tabs ---
 
+function showTab(name: string) {
+  document.querySelectorAll<HTMLButtonElement>(".tabs button").forEach((x) => x.classList.toggle("active", x.dataset.tab === name));
+  document.querySelectorAll<HTMLElement>(".tab").forEach((t) => {
+    t.hidden = t.id !== `tab-${name}`;
+  });
+}
+
 document.querySelectorAll<HTMLButtonElement>(".tabs button").forEach((b) => {
-  b.onclick = () => {
-    document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("active", x === b));
-    document.querySelectorAll<HTMLElement>(".tab").forEach((t) => {
-      t.hidden = t.id !== `tab-${b.dataset.tab}`;
-    });
-  };
+  b.onclick = () => showTab(b.dataset.tab!);
+});
+document.addEventListener("click", (e) => {
+  if (!(e.target as HTMLElement).closest("#wallet, [data-connect]")) document.querySelector(".menu")?.remove();
 });
 
 render();
-await resolveNetwork().catch((err) => toast(`Could not reach the devnet: ${errorText(err)}`, "err"));
+await resolveNetwork().catch((err) => toast(`Can't reach the network. ${errorText(err)}`, "err"));
 await refresh();
 setInterval(() => {
   if (!busy) void refresh();
