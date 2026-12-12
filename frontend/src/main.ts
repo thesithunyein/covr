@@ -573,7 +573,8 @@ function renderUnavailable(): boolean {
   if (!provider) console.warn("Covr: set VITE_PROVIDER_URL or VITE_BLOCKFROST_PROJECT_ID (frontend/.env.example).");
   if (!deployment) console.warn("Covr: off-chain/settings.json is missing (just -f off-chain/Justfile settings-init).");
   if (!fee) console.warn("Covr: off-chain/covr.json is missing (just -f off-chain/Justfile covr-init).");
-  $("#tab-market").innerHTML = `${head("Opening soon", "Covr is not live on this network yet.")}`;
+  const note = head("Opening soon", "Covr is not live on this network yet.");
+  for (const id of ["#tab-market", "#tab-write", "#tab-mine"]) $(id).innerHTML = note;
   return true;
 }
 
