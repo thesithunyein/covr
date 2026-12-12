@@ -163,7 +163,7 @@ export function decodeOptionDatum(cbor: string): OptionTerms {
 // ------------------------------------------------------- token metadata ---
 
 /** Where wallets fetch the option token's image (CIP-25 `image`). */
-export const DEFAULT_TOKEN_IMAGE = "https://covr-zeta.vercel.app/logo-512.png";
+export const DEFAULT_TOKEN_IMAGE = "https://covrapp.vercel.app/logo-512.png";
 
 /** A short, human label for an asset amount: "100 ADA", "1,500 SNEK". */
 export function formatAsset(a: CovrAsset): string {

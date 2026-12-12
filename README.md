@@ -9,7 +9,7 @@ Lock an asset, sell the right to buy it at a set price, get paid today.<br />
 No oracle. No pool. Every option is its own UTxO and its own tradable token.</p>
 
 <p align="center">
-  <a href="https://covr-zeta.vercel.app">Live app (preprod)</a> ·
+  <a href="https://covrapp.vercel.app">Live app (preprod)</a> ·
   <a href="spec/covr.md">Specification</a> ·
   <a href="on-chain/validators/covr.ak">Validator</a> ·
   <a href="#run-it">Run it</a>
@@ -63,11 +63,38 @@ stateDiagram-v2
   **Settings** `pause_protocol` flag. A pause blocks only **new risk** (Write, Buy).
   Exercise, Reclaim and Cancel always work.
 
+## Who it's for
+
+**Treasuries and long-term holders who won't sell.** DAOs, projects and stake pool operators
+hold large amounts of their own token or ADA. With Covr they earn on it every week, without
+selling it, lending it out or handing it to a pool.
+
+| Example: 1,000,000 ADA, 2-week calls written 15% above today's price | |
+|---|---|
+| Fair option price per period (Black-Scholes, 70% yearly volatility) | **about 1.2%** = ~11,800 ADA |
+| Chance the option is used (price ends above the buy price) | **about 14%** |
+| If used | the treasury sells at +15%, a price it chose, and keeps the option price |
+| If not used | it takes its ADA back, keeps the option price, and can write the next one |
+| Covr's revenue from this one writer | 1% of each option price, ~118 ADA per period |
+
+These are model fair values, not promises: real option prices are set by writers and buyers,
+and in periods where the option is used the writer gives up gains above the buy price. The
+point is the shape of the trade: steady income for upside the holder would not have captured.
+
+**Traders** buy upside with a known, capped cost: the most a buyer can lose is the option price.
+
+**Builders** get a primitive to compose: an option token is a native asset with its terms in
+its CIP-25 metadata, so vaults, DEX order books and marketplaces can list and settle it.
+
+**Every option is visible in any wallet.** Each option token carries CIP-25 metadata, so
+Eternl, Lace and NFT marketplaces show it as, for example, *"Covr Call 100 ADA @ 120 ADA"*
+with its terms and end date: holders always see exactly what they own.
+
 ## Live on Cardano preprod
 
 | | |
 |---|---|
-| App | https://covr-zeta.vercel.app |
+| App | https://covrapp.vercel.app |
 | `covr` policy id (= script hash) | `de09d3ca1225493fe234fbc4e5d7f17e6a70178f8129ba4517893622` |
 | `covr` script address | `addr_test1wr0qn572zgj5j0lzxnaufewh79lx5uqh37qjnwj9z7ynvgska2pnn` |
 | Settings launch tx | [`35e7d41a…fe82b`](https://preprod.cardanoscan.io/transaction/35e7d41afcdde745519ac991f3c23b3526524cda685e9239bd2ef9f40ddfe82b) |
@@ -105,8 +132,8 @@ its own option. One payment can never settle two options in the same transaction
 | Layer | What | Where | Result |
 |---|---|---|---|
 | On-chain | **45 Aiken tests**: every happy path and every attack below | `on-chain/validators/covr.ak` | 45 / 45 pass |
-| Off-chain unit | Token names match the validator byte for byte, fee maths, datum round-trip, script derivation, status logic | `off-chain/src/covr.test.ts` | pass |
-| Devnet end-to-end | Real transactions on a Yaci DevKit devnet: Write → Buy → Exercise, Write → Cancel, Write → Buy → expiry → Reclaim, and the pause (Write/Buy refused, Exercise/Cancel still work) | `off-chain/src/covr.integration.test.ts` | pass |
+| Off-chain unit | Token names match the validator byte for byte, fee maths, datum round-trip, script derivation, status logic, CIP-25 metadata within ledger limits | `off-chain/src/covr.test.ts` | pass |
+| Devnet end-to-end | Real transactions on a Yaci DevKit devnet: Write (with its metadata checked on chain) → Buy → Exercise, Write → Cancel, Write → Buy → expiry → Reclaim, and the pause (Write/Buy refused, Exercise/Cancel still work) | `off-chain/src/covr.integration.test.ts` | pass |
 | Browser end-to-end | Two people with separate CIP-30 wallets click through the web app: write → buy → use, write → cancel | `frontend/e2e/app.e2e.mjs` | pass |
 
 Attacks covered by the on-chain tests: protocol paused · missing Settings reference · seed
@@ -195,7 +222,8 @@ order books can hold, list and settle Covr option tokens without asking Covr for
 
 Covr takes a **1% fee on every option price** paid, set at deployment and enforced by the
 validator. Revenue grows with the volume of options sold, with no liquidity to bootstrap
-and no treasury at risk. Natural next steps: cash-secured puts (the mirror image), a vault
+and no treasury at risk. At the fair values above, 10M ADA kept under rolling 2-week calls
+pays ~3.1M ADA a year in option prices, and ~31,000 ADA a year to Covr. Natural next steps: cash-secured puts (the mirror image), a vault
 that writes covered calls on deposited ADA every week, and listing option tokens on DEXs.
 
 ## Limits
