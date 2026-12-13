@@ -136,6 +136,7 @@ with its terms and end date: holders always see exactly what they own.
 | First option written | [`deeb21d0…1e28c`](https://preprod.cardanoscan.io/transaction/deeb21d0a26558bc6b9b5db3789db61ebaab8b601657473b5db35b1cf491e28c) |
 | Option bought by a second wallet | [`9aa7550b…5762e`](https://preprod.cardanoscan.io/transaction/9aa7550bef1a9976a3bd18f759abc4a49fbe46debfd8e5e7cdbe499b5595762e): option stays locked, 5 ADA to the writer, fee paid, token to the buyer (shown in Lace above) |
 | Option used (exercised) | [`ee9b91d9…ab732`](https://preprod.cardanoscan.io/transaction/ee9b91d91a016b37d9548bff7273383dd4f1b15a67d0027ed4492dce722ab732): the holder pays the 120 ADA buy price to the writer, burns the token, receives the 100 ADA |
+| Option on a token | [`f75cc12f…c782b`](https://preprod.cardanoscan.io/transaction/f75cc12fec9b7954add4d4d1688b4cb95960d709844c4789bf8831386ddc782b): 100 ADA locked, buy price 60 tUSD (a test token minted with `mint-test-token`), 1 month, option price 4.59 ADA as suggested by the fair price guide |
 | Protocol fee | 1% of the option price, to `c3350943…cb7080` |
 
 **Used end to end on preprod.** Through the web app, one wallet wrote options and a second
@@ -144,9 +145,9 @@ it paid the 120 ADA buy price and received the 100 ADA. The writer received the 
 price on the buy and the 120 ADA on exercise. Every step is a real transaction at the script
 address above.
 
-These first preprod options use ADA on both sides because it is the cheapest way to test
+The first preprod options use ADA on both sides because it is the cheapest way to test
 every path. ADA for ADA carries no price risk, so a real option names a token on one side,
-as in the Alice example above. The validator treats every asset the same way, and its own
+as in the Alice example above and the tUSD option in the table. The validator treats every asset the same way, and its own
 tests use a stablecoin-style buy price (80 tUSD for 100 ADA).
 
 The deployment is recorded in [`off-chain/settings.json`](off-chain/settings.json) (the
