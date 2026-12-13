@@ -55,10 +55,11 @@ the token. Until the end date, whoever holds the token can **use the option**: p
 price, burn the token, receive the asset. If the option is not used, the writer **takes the
 asset back** after the end date. An unsold option can be **cancelled** at any time.
 
-> Alice holds 1,000 ADA. She writes an option: anyone may buy her 1,000 ADA for 1,150 ADA
-> within 30 days, for an option price of 25 ADA. Bob buys it. If ADA rises past the buy
-> price, Bob uses the option and profits; Alice still sells at a price she chose and keeps
-> the 25 ADA. If not, Alice takes her 1,000 ADA back and keeps the 25 ADA.
+> Alice holds 1,000 ADA, worth 500 USD today in a dollar stablecoin. She writes an option:
+> anyone may buy her 1,000 ADA for 575 of that stablecoin (15% above today's price) within
+> 30 days, for an option price of 30 ADA. Bob buys it. If ADA rises past 0.575 USD, Bob uses
+> the option and profits; Alice still sells at a price she chose and keeps the 30 ADA. If
+> not, Alice takes her 1,000 ADA back and keeps the 30 ADA.
 
 ```mermaid
 stateDiagram-v2
@@ -142,6 +143,11 @@ wallet bought them, received the option token (shown above in Lace) and used an 
 it paid the 120 ADA buy price and received the 100 ADA. The writer received the 5 ADA option
 price on the buy and the 120 ADA on exercise. Every step is a real transaction at the script
 address above.
+
+These first preprod options use ADA on both sides because it is the cheapest way to test
+every path. ADA for ADA carries no price risk, so a real option names a token on one side,
+as in the Alice example above. The validator treats every asset the same way, and its own
+tests use a stablecoin-style buy price (80 tUSD for 100 ADA).
 
 The deployment is recorded in [`off-chain/settings.json`](off-chain/settings.json) (the
 Settings instance) and [`off-chain/covr.json`](off-chain/covr.json) (the fee). Both hold only
