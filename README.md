@@ -23,7 +23,7 @@ No oracle. No pool. Every option is its own UTxO and its own tradable token.</p>
 | | |
 |---|---|
 | **What** | Peer-to-peer covered call options: writers earn an option price on assets they keep; buyers get capped-cost upside |
-| **Status** | Complete and **live on Cardano preprod**: validator, off-chain library, CLI and web app |
+| **Status** | Complete and **live on Cardano preprod**: validator, off-chain library, CLI and web app. The full lifecycle (write → buy → use) has run there between two real wallets |
 | **Contract** | One Aiken validator (mint + spend), [`on-chain/validators/covr.ak`](on-chain/validators/covr.ak), specified in [`spec/covr.md`](spec/covr.md) |
 | **Tests** | 45 on-chain tests (32 of them attacks) · off-chain unit tests · real-transaction devnet end-to-end · two-wallet browser end-to-end |
 | **Template** | Built with `cardano-init --contracts-library`; the contracts-library **Settings** pause flag gates the protocol |
@@ -112,6 +112,11 @@ its CIP-25 metadata, so vaults, DEX order books and marketplaces can list and se
 Eternl, Lace and NFT marketplaces show it as, for example, *"Covr Call 100 ADA @ 120 ADA"*
 with its terms and end date: holders always see exactly what they own.
 
+<p align="center">
+  <img src="docs/option-token-in-lace.png" width="560" alt="A Covr option token in the Lace wallet on preprod: named Covr Call 100 ADA @ 120 ADA, with the Covr logo and its expiry, strike, writer and underlying as attributes" /><br />
+  <sub>A real option token bought on preprod, as the Lace wallet shows it.</sub>
+</p>
+
 ## Live on Cardano preprod
 
 | | |
@@ -122,6 +127,12 @@ with its terms and end date: holders always see exactly what they own.
 | Settings launch tx | [`35e7d41a…fe82b`](https://preprod.cardanoscan.io/transaction/35e7d41afcdde745519ac991f3c23b3526524cda685e9239bd2ef9f40ddfe82b) |
 | First option written | [`deeb21d0…1e28c`](https://preprod.cardanoscan.io/transaction/deeb21d0a26558bc6b9b5db3789db61ebaab8b601657473b5db35b1cf491e28c) |
 | Protocol fee | 1% of the option price, to `c3350943…cb7080` |
+
+**Used end to end on preprod.** Through the web app, one wallet wrote options and a second
+wallet bought them, received the option token (shown above in Lace) and used an option:
+it paid the 120 ADA buy price and received the 100 ADA. The writer received the 5 ADA option
+price on the buy and the 120 ADA on exercise. Every step is a real transaction at the script
+address above.
 
 The deployment is recorded in [`off-chain/settings.json`](off-chain/settings.json) (the
 Settings instance) and [`off-chain/covr.json`](off-chain/covr.json) (the fee). Both hold only
