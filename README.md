@@ -29,6 +29,12 @@ No oracle. No pool. Every option is its own UTxO and its own tradable token.</p>
 | **Template** | Built with `cardano-init --contracts-library`; the contracts-library **Settings** pause flag gates the protocol |
 | **Try it** | Open [covrapp.vercel.app](https://covrapp.vercel.app) with Eternl or Lace on Preprod, or run `just test` |
 
+## Team
+
+| Member | Role |
+|---|---|
+| **Sithu Nyein** ([@thesithunyein](https://github.com/thesithunyein)), Yangon, Myanmar | Solo builder: protocol design, Aiken validator and tests, off-chain library and CLI, web app, preprod deployment |
+
 ## How Covr meets the judging criteria
 
 | Criterion | Evidence |
