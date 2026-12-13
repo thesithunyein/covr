@@ -1,3 +1,4 @@
+import { ForgeScript, MeshTxBuilder, resolveScriptHash, stringToHex } from "@meshsdk/core";
 import { hasBundledBlueprint } from "./contract.js";
 import {
   createSettingsFromEnv,
@@ -32,6 +33,7 @@ import { COVR_FILE, createCovrContractFromEnv, loadCovrFee, saveCovrFee } from "
 //   npx tsx src/cli.ts covr-write <underlying> <amount> <strike> <amount> <premiumLovelace> <minutes>
 //   npx tsx src/cli.ts covr-list
 //   npx tsx src/cli.ts covr-buy|covr-exercise|covr-reclaim|covr-cancel <tokenName>
+//   npx tsx src/cli.ts mint-test-token [name] [amount]  # a test token to write options on
 //
 // An asset is `lovelace` or a unit (policy id + hex asset name).
 
@@ -249,6 +251,36 @@ async function covrWrite(args: string[]): Promise<void> {
   if (option) console.log(describeOption(option));
 }
 
+/**
+ * Mint a plain test token (default 1,000,000 "tUSD") to your wallet, under a
+ * native-script policy that only your key can sign. For testnets: it gives the
+ * buy price or the locked asset of an option something other than ADA.
+ */
+async function mintTestToken(name = "tUSD", amount = "1000000"): Promise<void> {
+  if (!/^[1-9][0-9]*$/.test(amount)) throw new Error("usage: mint-test-token [name] [amount]");
+  if (new TextEncoder().encode(name).length > 32) throw new Error("Token name is too long (32 bytes max).");
+  const env = requireEnv();
+  const { wallet, provider } = await createWalletFromEnv(env);
+  const address = await wallet.getChangeAddress();
+  if (await topupOnDevnet(provider, address, "10000")) {
+    console.log(`Funded ${address.slice(0, 20)}… from the devnet faucet.`);
+  }
+  const forgingScript = ForgeScript.withOneSignature(address);
+  const policyId = resolveScriptHash(forgingScript);
+  const assetName = stringToHex(name);
+  const unsigned = await new MeshTxBuilder({ fetcher: provider, submitter: provider })
+    .mint(amount, policyId, assetName)
+    .mintingScript(forgingScript)
+    .changeAddress(address)
+    .selectUtxosFrom(await wallet.getUtxos())
+    .complete();
+  const txHash = await wallet.submitTx(await wallet.signTx(unsigned));
+  await waitForTx(provider, txHash, address);
+  console.log(`Minted ${amount} ${name}.`);
+  console.log(`  tx: ${txHash}`);
+  console.log(`  token ID (policy id + hex name): ${policyId}${assetName}`);
+}
+
 async function covrList(): Promise<void> {
   const { covr } = await connectCovr();
   const options = await covr.listOptions();
@@ -316,6 +348,9 @@ async function main(): Promise<void> {
     case "covr-list":
       await covrList();
       break;
+    case "mint-test-token":
+      await mintTestToken(args[0], args[1]);
+      break;
     case "covr-buy":
     case "covr-exercise":
     case "covr-reclaim":
@@ -327,7 +362,7 @@ async function main(): Promise<void> {
         `Unknown command "${command}". ` +
           "Use: status | settings-init | pause | unpause | " +
           "covr-init | covr-info | covr-write | covr-list | covr-buy | covr-exercise | " +
-          "covr-reclaim | covr-cancel",
+          "covr-reclaim | covr-cancel | mint-test-token",
       );
   }
 }

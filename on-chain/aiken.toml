@@ -2,7 +2,7 @@ name = "covr/on-chain"
 version = "0.0.0"
 compiler = "v1.1.24"
 plutus = "v3"
-license = "Apache-2.0"
+license = "MIT"
 description = "On-chain validators for covr"
 
 [repository]
@@ -18,6 +18,12 @@ source = "github"
 # Beta: pre-release and not audited; behavior may change between v0.x versions.
 # Bump together with @contracts-library/meshjs in ../off-chain/package.json:
 # the off-chain package ships the Settings validator this code reads.
+# Property-based test fuzzers. Used only by tests; not part of the validator.
+[[dependencies]]
+name = "aiken-lang/fuzz"
+version = "v3.0.0"
+source = "github"
+
 [[dependencies]]
 name = "input-output-hk/contracts-library-aiken"
 version = "v0.1.0"

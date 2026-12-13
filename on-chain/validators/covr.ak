@@ -2,6 +2,7 @@ use aiken/builtin
 use aiken/collection/dict
 use aiken/collection/list
 use aiken/crypto.{VerificationKeyHash, blake2b_256}
+use aiken/fuzz
 use aiken/interval
 use cardano/address.{Script, VerificationKey}
 use cardano/assets.{AssetName, Assets, PolicyId, from_asset, from_lovelace}
@@ -789,4 +790,206 @@ test token_name_matches_off_chain_derivation() {
       },
     ) == #"9abebc9dfb5819fc04fdc74cef430436ec9a1ba841ceec1dabc63615714c6778",
   }
+}
+
+// ---- Property tests ----
+// Each runs against 100 random inputs (aiken check --max-success raises it).
+// Where an example test above checks one bad value, these check them all.
+
+fn any_seed() -> Fuzzer<OutputReference> {
+  fuzz.map2(
+    fuzz.bytearray_fixed(32),
+    fuzz.int_between(0, 65_535),
+    fn(transaction_id, output_index) {
+      OutputReference { transaction_id, output_index }
+    },
+  )
+}
+
+/// Half the samples land within 10 ms of expiry, where off-by-one bugs live.
+fn near_expiry(lo: Int, hi: Int, wide: Fuzzer<Int>) -> Fuzzer<Int> {
+  fuzz.either(fuzz.int_between(lo, hi), wide)
+}
+
+fn exercise_at(t: Int) -> Transaction {
+  Transaction { ..good_exercise(), validity_range: interval.between(t, t) }
+}
+
+fn reclaim_at(t: Int) -> Transaction {
+  Transaction { ..good_reclaim(), validity_range: interval.between(t, t) }
+}
+
+/// At every moment exactly one of Exercise and Reclaim is possible: the
+/// holder's window ends where the writer's begins, with no gap and no overlap.
+test prop_exercise_xor_reclaim_at_any_time(
+  t via near_expiry(999_990, 1_000_010, fuzz.int_between(0, 2_000_000)),
+) {
+  run_spend(Exercise, exercise_at(t)) != run_spend(Reclaim, reclaim_at(t))
+}
+
+test prop_exercise_any_time_before_expiry(
+  end via near_expiry(999_990, 999_999, fuzz.int_between(0, 999_999)),
+) {
+  run_spend(
+    Exercise,
+    Transaction { ..good_exercise(), validity_range: interval.between(0, end) },
+  )
+}
+
+test prop_exercise_rejected_if_range_reaches_expiry(
+  end via near_expiry(
+    1_000_000,
+    1_000_010,
+    fuzz.int_between(1_000_000, 100_000_000),
+  ),
+) fail {
+  run_spend(
+    Exercise,
+    Transaction { ..good_exercise(), validity_range: interval.between(0, end) },
+  )
+}
+
+test prop_reclaim_rejected_if_range_starts_before_expiry(
+  start via near_expiry(999_990, 999_999, fuzz.int_between(0, 999_999)),
+) fail {
+  run_spend(
+    Reclaim,
+    Transaction { ..good_reclaim(), validity_range: interval.after(start) },
+  )
+}
+
+test prop_buy_rejects_any_short_premium(
+  short via fuzz.int_between(1, 5_000_000),
+) fail {
+  run_spend(
+    Buy,
+    buy_with_outputs(
+      [
+        option_output(locked(False), terms()),
+        pay(writer, from_lovelace(5_000_000 - short), option_ref),
+        pay(fee_key, from_lovelace(50_000), option_ref),
+      ],
+    ),
+  )
+}
+
+test prop_buy_rejects_any_short_fee(short via fuzz.int_between(1, 50_000)) fail {
+  run_spend(
+    Buy,
+    buy_with_outputs(
+      [
+        option_output(locked(False), terms()),
+        pay(writer, from_lovelace(5_000_000), option_ref),
+        pay(fee_key, from_lovelace(50_000 - short), option_ref),
+      ],
+    ),
+  )
+}
+
+test prop_buy_accepts_any_overpayment(
+  extra via fuzz.int_between(0, 1_000_000_000),
+) {
+  run_spend(
+    Buy,
+    buy_with_outputs(
+      [
+        option_output(locked(False), terms()),
+        pay(writer, from_lovelace(5_000_000 + extra), option_ref),
+        pay(fee_key, from_lovelace(50_000 + extra), option_ref),
+      ],
+    ),
+  )
+}
+
+/// The buyer cannot rewrite any term of the option it leaves behind.
+test prop_buy_rejects_any_changed_term(
+  changed via fuzz.tuple(
+    fuzz.int_between(0, 3),
+    fuzz.int_between(0, 1_000_000_000_000),
+  ),
+) fail {
+  let (field, n) = changed
+  let t = terms()
+  let edited = when field is {
+    0 -> OptionDatum { ..t, premium: n }
+    1 -> OptionDatum { ..t, expiry: n }
+    2 -> OptionDatum { ..t, strike: Asset { ..t.strike, amount: n } }
+    _ -> OptionDatum { ..t, underlying: Asset { ..t.underlying, amount: n } }
+  }
+  expect edited != t
+  run_spend(
+    Buy,
+    buy_with_outputs(
+      [
+        option_output(locked(False), edited),
+        pay(writer, from_lovelace(5_000_000), option_ref),
+        pay(fee_key, from_lovelace(50_000), option_ref),
+      ],
+    ),
+  )
+}
+
+test prop_exercise_rejects_any_short_strike(
+  short via fuzz.int_between(1, 80),
+) fail {
+  run_spend(
+    Exercise,
+    Transaction {
+      ..good_exercise(),
+      outputs: [pay(writer, from_asset(tusd, "tUSD", 80 - short), option_ref)],
+    },
+  )
+}
+
+/// A strike payment tagged for any other option never settles this one.
+test prop_exercise_rejects_payment_for_any_other_option(
+  other via any_seed(),
+) fail {
+  expect other != option_ref
+  run_spend(
+    Exercise,
+    Transaction {
+      ..good_exercise(),
+      outputs: [pay(writer, from_asset(tusd, "tUSD", 80), other)],
+    },
+  )
+}
+
+test prop_write_rejects_any_other_token_name(
+  other via fuzz.bytearray_fixed(32),
+) fail {
+  expect other != name()
+  let t = OptionDatum { ..terms(), token_name: other }
+  run_mint(
+    Write { seed },
+    write_tx(
+      from_asset(own, other, 1),
+      option_output(assets.add(from_lovelace(100_000_000), own, other, 1), t),
+      [writer],
+      before_expiry(),
+    )
+      |> with_settings(False),
+  )
+}
+
+test prop_token_names_differ_for_different_seeds(
+  seeds via fuzz.tuple(any_seed(), any_seed()),
+) {
+  let (a, b) = seeds
+  a == b || token_name_for(a) != token_name_for(b)
+}
+
+test prop_token_name_is_32_bytes(s via any_seed()) {
+  builtin.length_of_bytearray(token_name_for(s)) == 32
+}
+
+test prop_fee_between_zero_and_premium(
+  input via fuzz.tuple(
+    fuzz.int_between(0, 1_000_000_000_000),
+    fuzz.int_between(0, 10_000),
+  ),
+) {
+  let (premium, bps) = input
+  let fee = fee_for(premium, bps)
+  fee >= 0 && fee <= premium && fee_for(premium + 1, bps) >= fee
 }

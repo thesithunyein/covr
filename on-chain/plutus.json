@@ -8,7 +8,7 @@
       "name": "Aiken",
       "version": "v1.1.24+bacbeb3"
     },
-    "license": "Apache-2.0"
+    "license": "MIT"
   },
   "validators": [
     {

@@ -10,3 +10,4 @@
 export * from "./contract.js";
 export * from "./settings.js";
 export * from "./covr.js";
+export * from "./pricing.js";

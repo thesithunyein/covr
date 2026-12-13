@@ -25,7 +25,7 @@ No oracle. No pool. Every option is its own UTxO and its own tradable token.</p>
 | **What** | Peer-to-peer covered call options: writers earn an option price on assets they keep; buyers get capped-cost upside |
 | **Status** | Complete and **live on Cardano preprod**: validator, off-chain library, CLI and web app. The full lifecycle (write → buy → use) has run there between two real wallets |
 | **Contract** | One Aiken validator (mint + spend), [`on-chain/validators/covr.ak`](on-chain/validators/covr.ak), specified in [`spec/covr.md`](spec/covr.md) |
-| **Tests** | 45 on-chain tests (32 of them attacks) · off-chain unit tests · real-transaction devnet end-to-end · two-wallet browser end-to-end |
+| **Tests** | 45 on-chain example tests (32 of them attacks) + 14 property tests run on random inputs (1,445 checks) · off-chain unit tests · real-transaction devnet end-to-end · two-wallet browser end-to-end |
 | **Template** | Built with `cardano-init --contracts-library`; the contracts-library **Settings** pause flag gates the protocol |
 | **Try it** | Open [covrapp.vercel.app](https://covrapp.vercel.app) with Eternl or Lace on Preprod, or run `just test` |
 
@@ -34,9 +34,9 @@ No oracle. No pool. Every option is its own UTxO and its own tradable token.</p>
 | Criterion | Evidence |
 |---|---|
 | **Technical execution** | A single multi-purpose validator: the option-token policy and the spend guard share one script hash, so the token can only exist inside its own option. Off-chain code derives token names byte-for-byte like the validator ([test](off-chain/src/covr.test.ts)). Every action builds with MeshJS and runs on a real devnet ([test](off-chain/src/covr.integration.test.ts)). |
-| **Innovation and real-world use** | Each option is a native token with CIP-25 metadata, so it shows in any wallet as *"Covr Call 100 ADA @ 120 ADA"* and can be resold; whoever holds it can exercise. No oracle and no pool. A [worked treasury example](#who-its-for) shows the yield a DAO or stake pool can earn on assets it won't sell. |
+| **Innovation and real-world use** | Each option is a native token with CIP-25 metadata, so it shows in any wallet as *"Covr Call 100 ADA @ 120 ADA"* and can be resold; whoever holds it can exercise. No oracle and no pool. A [worked treasury example](#who-its-for) shows the yield a DAO or stake pool can earn on assets it won't sell, and the app's **fair price guide** suggests an option price from the same model. |
 | **Completion** | Contract, spec, off-chain library, CLI, web app and preprod deployment are all done ([deployment](#live-on-cardano-preprod)). Nothing in the user flow is mocked: the app signs and submits real transactions through a CIP-30 wallet. |
-| **Security** | Attack tests cover [32 cases](#tests), including double satisfaction, terms changed on buy, underlying leaked on buy, and exercise/reclaim overlap. Payments are tagged with the option's `OutputReference`. The pause blocks only new risk, so funds can never be trapped. [Known limits](#limits) are listed. |
+| **Security** | Attack tests cover [32 cases](#tests), including double satisfaction, terms changed on buy, underlying leaked on buy, and exercise/reclaim overlap. Property tests then check each rule on random inputs: any short payment, any changed term, any wrong token name, and that at every moment exactly one of exercise or reclaim is possible. Planted off-by-one bugs (1 lovelace, 1 ms) are caught. Payments are tagged with the option's `OutputReference`. The pause blocks only new risk, so funds can never be trapped. [Known limits](#limits) are listed. |
 | **cardano-init + ContractsLibrary** | Scaffolded with `cardano-init`, keeps its Justfiles, devnet and test layout. Uses `contracts-library-aiken` Settings on chain ([`protocol_settings.ak`](on-chain/lib/protocol_settings.ak)) and `@contracts-library/meshjs` off chain to launch, read, pause and unpause ([`settings.ts`](off-chain/src/settings.ts)). The pause is tested on the devnet. |
 
 ## The problem
@@ -103,6 +103,13 @@ These are model fair values, not promises: real option prices are set by writers
 and in periods where the option is used the writer gives up gains above the buy price. The
 point is the shape of the trade: steady income for upside the holder would not have captured.
 
+**The app suggests a fair price.** When writing an option against a token, the writer enters
+what the locked asset is worth today and picks how much prices swing; the app shows the
+Black-Scholes fair price in ADA and the chance the option gets used, with one click to use it.
+Covr stays oracle-free: the writer supplies the price, and buyers decide what they pay.
+The model is in [`off-chain/src/pricing.ts`](off-chain/src/pricing.ts) and is tested against
+textbook values and the example above.
+
 **Traders** buy upside with a known, capped cost: the most a buyer can lose is the option price.
 
 **Builders** get a primitive to compose: an option token is a native asset with its terms in
@@ -165,7 +172,8 @@ its own option. One payment can never settle two options in the same transaction
 | Layer | What | Where | Result |
 |---|---|---|---|
 | On-chain | **45 Aiken tests**: every happy path and every attack below | `on-chain/validators/covr.ak` | 45 / 45 pass |
-| Off-chain unit | Token names match the validator byte for byte, fee maths, datum round-trip, script derivation, status logic, CIP-25 metadata within ledger limits | `off-chain/src/covr.test.ts` | pass |
+| On-chain properties | **14 property tests**, 100 random inputs each (1,400 checks): exactly one of exercise / reclaim possible at any moment (half the samples within 10 ms of expiry) · any short premium, fee or strike rejected · any overpayment accepted · any changed term on buy rejected · any wrong token name rejected · a payment tagged for any other option rejected · distinct seeds give distinct 32-byte names · fee always between 0 and the premium. Checked against planted off-by-one bugs (1 lovelace, 1 ms): both caught | `on-chain/validators/covr.ak` | pass |
+| Off-chain unit | Token names match the validator byte for byte, fee maths, datum round-trip, script derivation, status logic, CIP-25 metadata within ledger limits; the fair price model against textbook Black-Scholes values | `off-chain/src/covr.test.ts`, `pricing.test.ts` | pass |
 | Devnet end-to-end | Real transactions on a Yaci DevKit devnet: Write (with its metadata checked on chain) → Buy → Exercise, Write → Cancel, Write → Buy → expiry → Reclaim, and the pause (Write/Buy refused, Exercise/Cancel still work) | `off-chain/src/covr.integration.test.ts` | pass |
 | Browser end-to-end | Two people with separate CIP-30 wallets click through the web app: write → buy → use, write → cancel | `frontend/e2e/app.e2e.mjs` | pass |
 
@@ -219,6 +227,7 @@ just -f off-chain/Justfile covr-write lovelace 100000000 lovelace 120000000 5000
 just -f off-chain/Justfile covr-list
 just -f off-chain/Justfile covr-buy <token>      # also: covr-exercise, covr-reclaim, covr-cancel
 just -f off-chain/Justfile pause                 # and unpause
+just -f off-chain/Justfile mint-test-token        # 1,000,000 tUSD to write options on
 ```
 
 Assets are `lovelace` or a unit (policy id + hex asset name). The last `covr-write` argument
@@ -227,10 +236,11 @@ is minutes until expiry.
 ## Project layout
 
 ```
-on-chain/validators/covr.ak       the validator and its 45 tests
+on-chain/validators/covr.ak       the validator, its 45 tests and 14 property tests
 on-chain/lib/protocol_settings.ak reads the contracts-library Settings pause flag
 spec/covr.md                      the protocol specification
 off-chain/src/covr.ts             CovrContract: write, buy, exercise, reclaim, cancel, list
+off-chain/src/pricing.ts          fair price guide (Black-Scholes), used by the web app
 off-chain/src/settings.ts         Settings instance: launch, read, pause, unpause
 off-chain/src/cli.ts              the command line
 frontend/                         the web app (Vite, TypeScript, Mesh)
@@ -294,13 +304,13 @@ decides whether that is worth doing, so the contract never needs to know the mar
 There is no feed to manipulate or to go stale.
 
 **Is it audited?**
-Not yet. The validator is covered by 45 tests, 32 of them attacks, plus end-to-end tests on a
+Not yet. The validator is covered by 45 tests (32 of them attacks) and 14 property tests on random inputs, plus end-to-end tests on a
 devnet and in the browser. See [Limits](#limits).
 
 ## Limits
 
 - Not audited. The contracts-library dependency is pre-release (v0.x).
-- No pricing help yet: writers choose the option price themselves.
+- The fair price guide is a model estimate, not a market quote, and needs the writer to enter today's price (there is no oracle).
 - Fees below the minimum UTxO value are rounded up to it (about 1 ADA) by the off-chain
   code; the validator only requires the fee as a minimum.
 - The web app's provider key is visible to visitors (normal for a browser app on testnet).

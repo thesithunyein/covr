@@ -219,3 +219,16 @@ input:focus, select:focus { border-color: var(--accent); }
 .faq summary::after { content: "+"; font-size: 22px; font-weight: 400; color: var(--muted); transition: transform 0.2s; }
 .faq details[open] summary::after { transform: rotate(45deg); }
 .faq details p { margin: 0 0 18px; color: var(--muted); font-size: 15px; max-width: 60ch; }
+
+.suggest { border: 1px solid var(--line); border-radius: 20px; padding: 20px; display: flex; flex-direction: column; gap: 14px; background: linear-gradient(180deg, #fff, #fffaf4); }
+.suggest[hidden] { display: none !important; }
+.suggest-head { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.suggest-head .i { width: 18px; height: 18px; color: var(--accent); }
+.vols { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+.vols span { margin-right: 4px; }
+.vols button { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 12px; font: inherit; color: var(--ink); cursor: pointer; }
+.vols button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.suggest-out { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.suggest-out p { margin: 0; font-size: 13px; color: var(--muted); }
+.fair b { display: block; font-size: 28px; font-weight: 600; letter-spacing: -0.03em; }
+.fair span { font-size: 14px; color: var(--muted); }

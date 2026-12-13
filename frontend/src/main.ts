@@ -24,6 +24,7 @@ import {
   type SettingsDeployment,
   settingsRefFor,
 } from "../../off-chain/src/settings.js";
+import { fairCallInAda } from "../../off-chain/src/pricing.js";
 
 // ----------------------------------------------------------------- config ---
 
@@ -397,6 +398,65 @@ function faq(): string {
     .join("")}</div>`;
 }
 
+// Yearly volatility presets for the fair price guide.
+const VOLS: [string, number][] = [
+  ["Calm · 40%", 0.4],
+  ["Normal · 70%", 0.7],
+  ["Wild · 100%", 1.0],
+];
+let vol = 0.7;
+
+/**
+ * Suggest a fair option price (Black-Scholes, no interest rate). Covr has no
+ * oracle, so the writer enters today's value of what they lock. Needs a token
+ * on one side: ADA locked for ADA never changes in value, so it has no fair price.
+ */
+function updateSuggest() {
+  const form = document.querySelector<HTMLFormElement>("#write-form");
+  const box = document.querySelector<HTMLElement>("#suggest");
+  if (!form || !box) return;
+  const f = new FormData(form);
+  const get = (k: string) => String(f.get(k) ?? "");
+  const uAda = get("uKind") === "ada";
+  const sAda = get("sKind") === "ada";
+  box.hidden = uAda && sAda;
+  if (box.hidden) return;
+  const out = $("#suggest-out");
+  const sUnit = get("sUnit").trim().toLowerCase();
+  box.querySelector<HTMLElement>("[data-spot-unit]")!.textContent = sAda
+    ? "ADA"
+    : /^[0-9a-f]{56}/.test(sUnit)
+      ? assetLabel({ policyId: sUnit.slice(0, 56), assetName: sUnit.slice(56) })
+      : "the buy-price token";
+  if (!uAda && !sAda) {
+    out.innerHTML = `<p>Put ADA on one side to get a suggestion: option prices are paid in ADA.</p>`;
+    return;
+  }
+  const spot = Number(get("spot"));
+  // Token amounts are whole units (see asset()), so price the strike that will be used.
+  const strike = sAda ? Number(get("sAmount")) : Math.round(Number(get("sAmount")));
+  const years = (new Date(get("expiry")).getTime() - Date.now()) / (365 * 86_400_000);
+  const fair = fairCallInAda(
+    { spot, strike, years, vol },
+    { strikeIsAda: sAda, lockedAda: uAda ? Number(get("uAmount")) : undefined },
+  );
+  if (!fair) {
+    out.innerHTML = `<p>Enter what you lock is worth today to see a fair price.</p>`;
+    return;
+  }
+  const price = Math.max(1, Math.ceil(fair.price * 100) / 100);
+  const below = fair.price < 1;
+  out.innerHTML = `
+    <div class="fair"><b>${fair.price.toLocaleString(undefined, { maximumFractionDigits: 2 })} ADA</b>
+      <span>Fair price · about ${Math.round(fair.useChance * 100)}% chance it gets used</span></div>
+    <button type="button" class="btn" id="use-fair">Use ${price.toLocaleString()} ADA</button>
+    <p>${below ? "Below the 1 ADA minimum, so the suggestion is rounded up. " : ""}A model estimate (Black-Scholes), not a quote. Buyers decide what they pay.</p>`;
+  $<HTMLButtonElement>("#use-fair").onclick = () => {
+    form.premium.value = String(price);
+    updateSummary();
+  };
+}
+
 const PRESETS: [string, number][] = [
   ["1 day", 1],
   ["1 week", 7],
@@ -432,6 +492,14 @@ function renderWrite() {
         <label>Option price <small>You get this in ADA when someone buys the option</small>
           <input name="premium" type="number" min="1" step="any" value="5" inputmode="decimal" />
         </label>
+        <div class="suggest" id="suggest" hidden>
+          <div class="suggest-head">${ICON.coin}<b>Fair price guide</b></div>
+          <label>Worth today <small>What you lock is worth this much in <span data-spot-unit></span></small>
+            <input name="spot" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 100" />
+          </label>
+          <div class="vols"><span>Price swings</span>${VOLS.map(([l, v]) => `<button type="button" data-vol="${v}"${v === 0.7 ? ' class="on"' : ""}>${l}</button>`).join("")}</div>
+          <div class="suggest-out" id="suggest-out"></div>
+        </div>
         <label>Ends
           <div class="presets">${PRESETS.map(([l, d]) => `<button type="button" data-days="${d}"${d === 7 ? ' class="on"' : ""}>${l}</button>`).join("")}</div>
           <input name="expiry" type="datetime-local" />
@@ -451,6 +519,14 @@ function renderWrite() {
     b.onclick = () => {
       setDays(Number(b.dataset.days));
       updateSummary();
+      updateSuggest();
+    };
+  });
+  form.querySelectorAll<HTMLButtonElement>("[data-vol]").forEach((b) => {
+    b.onclick = () => {
+      vol = Number(b.dataset.vol);
+      form.querySelectorAll<HTMLButtonElement>("[data-vol]").forEach((x) => x.classList.toggle("on", x === b));
+      updateSuggest();
     };
   });
   form.oninput = (e) => {
@@ -461,6 +537,7 @@ function renderWrite() {
       l.hidden = (form.elements.namedItem(l.dataset.for!) as HTMLSelectElement).value !== "token";
     });
     updateSummary();
+    updateSuggest();
   };
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -474,6 +551,7 @@ function renderWrite() {
     run("Write", () => covr!.writeOption(input));
   };
   updateSummary();
+  updateSuggest();
 }
 
 function asset(kind: string, amount: string, unit: string): CovrAsset {

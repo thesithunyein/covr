@@ -83,5 +83,9 @@ covr-reclaim token: _install
 covr-cancel token: _install
     npx tsx src/cli.ts covr-cancel {{token}}
 
+# Mint a test token to your wallet (default 1,000,000 tUSD) to write options on.
+mint-test-token name="tUSD" amount="1000000": _install
+    npx tsx src/cli.ts mint-test-token {{name}} {{amount}}
+
 clean:
     @rm -rf node_modules dist
